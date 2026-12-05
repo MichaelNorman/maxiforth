@@ -8,7 +8,7 @@
 4.  The thunk handles some state (rsp + 8 and the location of a trampoline specific to the handler), then calls the common handler.
 5.  The common handler stashes rcx-r9, irrespective of whether they contain values.
 6.  The common handler stashes the callee-saved registers.
-7.  The common handler restores the runtime state. (DATA_TOS_REG and RETURN_TOS_REG)
+7.  The common handler restores the runtime state. (DATA_TOS_REG and RTRN_TOS_REG)
 8.  The common handler sets in_callback to true (possibly with return address instead of -1).
 9.  The common handler loads the trampoline address/XT into IP_REG and does _NEXT, starting Forth.
 10. The Forth word runs, processing the message from Windows, possibly calling and re-entering.

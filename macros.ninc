@@ -8,7 +8,10 @@
     jmp [W_REG]
 %endmacro
 
-%macro enter_call 0 ; TODO: we will also need to push the address of a throw handler, so this will take 1 argument
+; enter_call deliberately leaves the stack unaligned so that callers can decide
+; which throw handler pointer to push. This is to allow callbacks to push runtime-
+; specific handlers.
+%macro enter_call 0
     push rbx
     push rbp
     push rdi
@@ -17,8 +20,7 @@
     push r13
     push r14
     push r15
-    mov rbp, rsp
-    and rsp, -0x10 ; TODO: Depend on maxiForth's alignment promises, instead.
+    mov rbp, rsp ; STILL MISALIGNED! (BY DESIGN!)
 %endmacro
 
 %macro leave_call 0 ; TODO: Pop the throw handler.
@@ -42,33 +44,32 @@
         lea rdx, [rel data_stack + DATA_STACK_SIZE * POINTER_SIZE]
         cmp rcx, rdx
         jb %%ok
-        sub rsp, 32
-        call error_data_overflow
+        jmp error_data_overflow
         ; doesn't return, so no need to add 32 bytes back
         %%ok:
     %endif
 %endmacro
 
 %macro ds_underflow 1
-        %ifdef BOUNDS_CHECK
+    %ifdef BOUNDS_CHECK
         lea rcx, [DATA_TOS_REG - POINTER_SIZE * %1]
         lea rdx, [rel data_stack]
         cmp rdx, rcx
         jbe %%ok
-        sub rsp, 32
-        call error_data_underflow
+        lea rax, [rel error_data_underflow]
+        jmp rax
+        ; jmp error_data_underflow
         %%ok:
     %endif
 %endmacro
 
 %macro rs_overflow 1
     %ifdef BOUNDS_CHECK
-        lea rcx, [RETURN_TOS_REG + POINTER_SIZE * %1]
+        lea rcx, [RTRN_TOS_REG + POINTER_SIZE * %1]
         lea rdx, [rel return_stack + RETURN_STACK_SIZE * POINTER_SIZE]
         cmp rcx, rdx
         jb %%ok
-        sub rsp, 32
-        call error_return_overflow
+        jmp error_return_overflow
         ; doesn't return, so no need to add 32 bytes back
         %%ok:
     %endif
@@ -76,12 +77,11 @@
 
 %macro rs_underflow 1
     %ifdef BOUNDS_CHECK
-        lea rcx, [RETURN_TOS_REG - POINTER_SIZE * %1]
+        lea rcx, [RTRN_TOS_REG - POINTER_SIZE * %1]
         lea rdx, [rel return_stack]
         cmp rdx, rcx
         jbe %%ok
-        sub rsp, 32
-        call error_return_underflow
+        jmp error_return_underflow
         %%ok:
     %endif
 %endmacro
@@ -97,31 +97,15 @@
     mov %1, [%2]
 %endmacro
 
-%macro callable_error 2
+%macro error_target 2
     %1:
         ;int3
-        throw %2
-%endmacro
-
-; post: IP points to quit
-%macro throw 1
-    cmp byte [rel in_callback], 1
-    je .callback_restore
-    mov rbp, [rel main_rbp]
-    mov rsp, rbp
-    and rsp, -0x10
-    mov qword [rel state], 0
-    sub rsp, 32
-    lea rcx, [rel %1]
-    call printf
-    add rsp, 32
-    lea DATA_TOS_REG, [rel data_stack]
-    lea RETURN_TOS_REG, [rel return_stack]
-    lea IP_REG, [rel label_quit + CFA_OFFSET + 2*POINTER_SIZE] ; explicitly skip docol
-    mov rbp, [rel main_rbp]
-    _NEXT
-    .callback_restore:
-    int3 ; TODO: Implement proper error handling for Windows or break abort out into a Forth word.
+        lea rcx, [rel %2]
+        ; jump to address stored on the data stack
+        ; mov rax, rsp
+        ; add rax, 8
+        int3
+        jmp [rsp]
 %endmacro
 
 %macro call_c 2 ; TODO: Integrate this with the enter_call/leave_call macros (or just omit)
@@ -163,7 +147,9 @@
     add r9, %3*%4    ; tos + items * width = next_slot
     cmp r9, r8       ; next_slot >= max_slot?
     jb %%ok
-    call %6 ; This won't return
+    pop r9
+    pop r8
+    jmp %6 ; This won't return
     %%ok:
     pop r9
     pop r8
@@ -178,7 +164,9 @@
     sub r9, %3*%4    ; tos - width*items
     cmp r9, r8
     jae %%ok
-    call %5 ; won't return
+    pop r9
+    pop r8
+    jmp %5 ; won't return
     %%ok:
     pop r9
     pop r8
@@ -228,17 +216,18 @@
     pop rcx
 %endmacro
 
-%macro push_vm_state 0
-    push qword [rel vm_state     ]
-    push qword [rel vm_state +  8]
+; REVISIT THE FOLLOWING THREE MACROS
+%macro push_frame_data 0
+    push qword [rel frame_data     ]
+    push qword [rel frame_data +  8]
 %endmacro
 
-%macro stash_vm_state 0
-    mov [rel vm_state     ], RETURN_TOS_REG
-    mov [rel vm_state +  8], DATA_TOS_REG
+%macro stash_frame_data 0
+    mov       [rel frame_data     ], RTRN_TOS_REG
+    mov       [rel frame_data +  8], DATA_TOS_REG
 %endmacro
 
-%macro pop_vm_state 0
-    pop qword [rel vm_state +  8]
-    pop qword [rel vm_state     ]
+%macro pop_frame_data 0
+    pop qword [rel frame_data +  8]
+    pop qword [rel frame_data     ]
 %endmacro

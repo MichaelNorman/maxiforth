@@ -30,7 +30,7 @@ section .text
 ;          IOW: Execution continues at inner context.
 _docol:
     rs_overflow 1
-    stack_pushq IP_REG, RETURN_TOS_REG
+    stack_pushq IP_REG, RTRN_TOS_REG
     lea IP_REG, [W_REG + 2*POINTER_SIZE]
     _NEXT
 
@@ -38,7 +38,7 @@ _docol:
 ; post: Outer context is popped off of return stack into IP_REG. Execution continues at outer context
 _exit:
     rs_underflow 1
-    stack_popq IP_REG, RETURN_TOS_REG
+    stack_popq IP_REG, RTRN_TOS_REG
     _NEXT
 
 _dovar:
@@ -53,7 +53,7 @@ _do_does:
     rs_overflow 1
     lea r8, [W_REG + 2*POINTER_SIZE]      ; location of PFA that contains the data that does will use.
     stack_pushq r8, DATA_TOS_REG          ; leave it on the data stack for safekeeping
-    stack_pushq IP_REG, RETURN_TOS_REG
+    stack_pushq IP_REG, RTRN_TOS_REG
     mov IP_REG, [W_REG + POINTER_SIZE]
     _NEXT
 
@@ -125,6 +125,16 @@ _dup:
     stack_pushq r8, DATA_TOS_REG
     _NEXT
 
+_db_dup:
+    int3
+    ds_underflow 1
+    int3
+    ds_overflow 1
+    mov r8, [DATA_TOS_REG - CELL_SIZE]
+    stack_pushq r8, DATA_TOS_REG
+    _NEXT
+
+
 _2dup:
     ds_underflow 2
     ds_overflow 2
@@ -170,13 +180,13 @@ _to_return:
     rs_overflow 1
     stack_popq r8, DATA_TOS_REG
     int3
-    stack_pushq r8, RETURN_TOS_REG
+    stack_pushq r8, RTRN_TOS_REG
     _NEXT
 
 _to_data:
     rs_underflow 1
     ds_overflow 1
-    stack_popq r8, RETURN_TOS_REG
+    stack_popq r8, RTRN_TOS_REG
     stack_pushq r8, DATA_TOS_REG
 
     _NEXT
@@ -188,7 +198,7 @@ _get_sp:
 
 _get_rp:
     ds_overflow 1
-    stack_pushq DATA_TOS_REG, RETURN_TOS_REG
+    stack_pushq DATA_TOS_REG, RTRN_TOS_REG
     _NEXT
 
 ; ********************* state variables ********************* ;
@@ -343,7 +353,7 @@ _sp0:
 
 _rp_store:
     ds_underflow 1
-    stack_popq RETURN_TOS_REG, DATA_TOS_REG
+    stack_popq RTRN_TOS_REG, DATA_TOS_REG
     _NEXT
 
 _sp_store:
@@ -730,7 +740,8 @@ _refill:
 ; TODO: bytes_read disaagrees with the buffer length because it ignores the trailing newline-ish characters
 refill_internal:
     enter_call
-    sub rsp, 32
+    lea rdi, [rel throw]
+    push rdi
     ds_overflow 2
     ; clear the input buffer
     lea rdi, [rel input_buffer]
@@ -757,7 +768,9 @@ refill_internal:
         jl .hard_underrun ; guard against future edits
         ; somewhere in input buffer
         xor rax, rax
+        sub rsp, 32
         call _getch
+        add rsp, 32
         mov r9, rax
         cmp r9b, 13
         jne .not_end
@@ -775,24 +788,30 @@ refill_internal:
             jmp .no_backspace
 
         .hard_underrun:
-            call error_ib_underrun_hard
+            jmp error_ib_underrun_hard
         .hard_overrun:
-            call error_ib_overrun_hard
+            jmp error_ib_overrun_hard
         .at_last_slot:
+            sub rsp, 32
             call _getch
+            add rsp, 32
             mov r9, rax
             cmp r9b, 13
             jne .overflow
             mov byte [rdi + rbx], 13
             jmp .final
         .overflow:
-            call error_input_buffer_overrun
+            jmp error_input_buffer_overrun
         .consume_and_loop:
+            sub rsp, 32
             call _getch
+            add rsp, 32
             ; don't do: inc qword [rel bytes_read]
             jmp .stdin_loop
         .check_del:
+            sub rsp, 32
             call _getch
+            add rsp, 32
             cmp al, 0x53
             je .handle_backspace
             jmp .consume_and_loop
@@ -803,11 +822,13 @@ refill_internal:
             ; patch up the terminal: bsp + ' ' + bsp to erase the character and put the cursor back.
             xor rcx, rcx
             mov ecx, 8
+            sub rsp, 32
             call _putch
             mov ecx, 32
             call _putch
             mov ecx, 8
             call _putch
+            add rsp, 32
             ; patch up input_buffer and index
             dec rbx
             dec qword [rel bytes_read]
@@ -818,7 +839,9 @@ refill_internal:
             mov byte [rdi + rbx], r9b
             ;show user
             mov rcx, r9
+            sub rsp, 32
             call _putch
+            add rsp, 32
             ; increment
             inc rbx
             inc qword [rel bytes_read]
@@ -834,12 +857,16 @@ refill_internal:
         ; r8 already contains pointer to fp_tos
         sub r8, POINTER_SIZE
         mov r8, [r8]
+        sub rsp, 32
         call fgets
+        add rsp, 32
         test rax, rax
         jz .no_data
         mov rcx, rax
         mov [rel bytes_read], rax
+        sub rsp, 32
         call strlen
+        add rsp, 32
         cmp rax, INPUT_BUFFER_SIZE - 1
         jl .fgets_ok
         ; must have 511-byte string.
@@ -848,14 +875,16 @@ refill_internal:
         je .fgets_ok
         cmp r9b, 13 ; Okay. We'll be robust for files opened in binary mode.
         je .fgets_ok
-        call error_input_buffer_overrun
+        jmp error_input_buffer_overrun
 
         .no_data:
         ; manually pop and erase
         var_uf file_pointer_stack, fp_tos, POINTER_SIZE, 1, error_fp_stack_underflow; base, tos, width, items, error
         var_stack_pop r8, fp_tos, POINTER_SIZE
         mov rcx, r8
+        sub rsp, 32
         call fclose
+        add rsp, 32
         ; print ok message if at base
         lea r8, [rel file_pointer_stack]
         mov r9, [rel fp_tos]
@@ -872,12 +901,13 @@ refill_internal:
         .fgets_ok:
         mov rcx, [rel fp_tos]
         mov rcx, [rcx - POINTER_SIZE]
+        sub rsp, 32
         call feof ; returns 0 if no EOF
+        add rsp, 32
         cmp rax, 0
         ;je .final fall through to .final because we got a line and handled cleanup
 
     .final:
-    add rsp, 32
     mov r8, -1
     leave_call
     stack_pushq r8, DATA_TOS_REG
@@ -913,7 +943,7 @@ _pause:
 
 _abort:
     lea DATA_TOS_REG, [rel data_stack]
-    lea RETURN_TOS_REG, [rel return_stack]
+    lea RTRN_TOS_REG, [rel return_stack]
     .free_next_handle:
     mov rcx, [rel fp_tos]
     lea r8, [rel file_pointer_stack]
@@ -1144,7 +1174,13 @@ _free:
 
 _vms:
     ds_overflow 1
-    lea r8, [rel vm_state]
+    lea r8, [rel frame_data]
     stack_pushq r8, DATA_TOS_REG
     _NEXT
 
+_sarg_base:
+    ds_overflow 1
+    mov r8, rsp
+    add r8, CELL_SIZE
+    stack_pushq r8, DATA_TOS_REG
+    _NEXT

@@ -244,7 +244,8 @@ section .data
     regular_entry _lit, "dodoes", _do_does
     regular_entry _do_does, "key", _key
     regular_entry _key, "emit", _emit
-    regular_entry _emit, "dup", _dup
+    regular_entry _emit, "db-dup", _db_dup
+    regular_entry _db_dup, "dup", _dup
     regular_entry _dup, "2dup", _2dup
     regular_entry _2dup, "drop", _drop
     regular_entry _drop, "swap", _swap
@@ -322,7 +323,8 @@ section .data
     regular_entry _bindrargs, "rsp", _rsp
     regular_entry _rsp, "bindret", _bindret
     regular_entry _bindret, "vms", _vms
-    regular_entry _vms, "do_call", _do_call
+    regular_entry _vms, "sarg-base", _sarg_base
+    regular_entry _sarg_base, "do_call", _do_call
     initial_latest:
     regular_entry _do_call, "wbuf", push_wbuf
 
@@ -355,7 +357,8 @@ section .bss
     digit_buffer          resb 31
     number_buffer         resb 33
     in_callback           resq 1
-    vm_state              resq 2
+    frame_data            resq 2 ; RTRN_TOS_REG, DATA_TOS_REG
+    frm_throw             resq 1
 
 
 section .text
@@ -392,8 +395,10 @@ section .text
 
 main:
     enter_call
+    lea r8, [rel throw]
+    push r8
     lea DATA_TOS_REG, [rel data_stack]
-    lea RETURN_TOS_REG, [rel return_stack]
+    lea RTRN_TOS_REG, [rel return_stack]
     lea r8, [rel file_pointer_stack]
     mov [rel fp_tos], r8
     mov [rel main_rbp], rbp
@@ -405,15 +410,16 @@ main:
     ; set up our initial state
     xor rax, rax
     mov rcx, 2
-    lea rdi, [rel vm_state]
+    lea rdi, [rel frame_data]
     rep stosq
 
-    sub rsp, 32
     lea rax, [rel initial_latest]
     mov [rel latest], rax
     xor rax, rax
     mov rcx, 0
+    sub rsp, 32
     call __acrt_iob_func
+    add rsp, 32
     mov [rel stdin], rax
     mov qword [rel base], 10 ; start out intuitively
     lea rax, [rel initial_here]
@@ -421,11 +427,15 @@ main:
     mov qword [rel state], 0
 
     ; point input at init.forth, init file adjacent to exe
+    sub rsp, 32
     call get_init
+    add rsp, 32
     mov rcx, rax
 
     lea rdx, [rel file_read_str]
+    sub rsp, 32
     call fopen
+    add rsp, 32
     test rax, rax
     jz .init_file_no_exist
 
@@ -435,7 +445,9 @@ main:
     var_stack_push r8, r9, fp_tos, POINTER_SIZE
 
     lea rcx, [rel splash]
+    sub rsp, 32
     call printf
+    add rsp, 32 ; RELEASE THE SHADOW SPACE PRIOR TO INTERPRETER START
     .start:
     ; jump start quit loop
     lea IP_REG, [rel quit_body + 2*POINTER_SIZE] ; skip cfa_docol
@@ -445,14 +457,19 @@ main:
     leave_call
     ret
     .init_file_no_exist:
+    sub rsp, 32
     call _errno
+    add rsp, 32
     mov eax, [rax]
-    call error_init_file_no_exist
+    jmp error_init_file_no_exist
 
 
-get_init:
+get_init: ; TODO: PUSH THROW HANDLER BECAUSE IT THROWS FORTH ERRORS
     push rbp
     mov rbp, rsp
+    sub rsp, 8
+    lea rcx, [rel throw]
+    push rcx
     sub rsp, 32
     ; Get the path to the running executable as as null-terminated string.
     lea rcx, [rel qw_scratch]
@@ -521,23 +538,26 @@ get_init:
 
     lea rax, [rel pad]
     .ret:
-    add rsp, 32
     mov rsp, rbp
     pop rbp
     ret
     .fail_filename:
-        call error_init_fail_filename
+        add rsp, 32
+        jmp error_init_fail_filename
         ; jmp .ret
     .bad_filename:
-       call error_init_bad_filename
+        add rsp, 32
+       jmp error_init_bad_filename
        ; jmp .ret
     .long_filename:
-        call error_init_long_filename
+        add rsp, 32
+        jmp error_init_long_filename
     .malloc_error:
-        call error_malloc_during_init
+        add rsp, 32
+        jmp error_malloc_during_init
 
 ; presumes that the address of the word buffer has been loaded into r8
-_find:
+_find: ; DOES NOT THROW, SO NO NEED TO PUSH THROW ONTO STACK
     push rbp
     mov rbp, rsp
     xor rax, rax
@@ -610,6 +630,10 @@ _find:
 to_number:
     push rbp
     mov rbp, rsp
+    sub rsp, 8
+    lea r9, [rel throw]
+    push r9
+    xor r9, r9
     ; presume the address to a 32-byte array is in r8
     ; it is a length-prefixed 31-byte max value (32 bytes total).
     movzx r9d, byte [r8] ; load length byte
@@ -640,7 +664,7 @@ to_number:
         je .dec
         cmp r10, 8
         je .oct
-        call error_bad_base
+        jmp error_bad_base
     .hex:
         xor r10, r10
         sub rsp, 32
@@ -786,19 +810,35 @@ oct_convert:
     mov rax, -1
     ret
 
-callable_error error_return_overflow, error_return_overflow_msg
-callable_error error_return_underflow, error_return_underflow_msg
-callable_error error_data_underflow, error_data_underflow_msg
-callable_error error_data_overflow, error_data_overflow_msg
-callable_error error_bad_numeric_literal, error_bad_numeric_literal_msg
-callable_error error_bad_base, error_bad_base_msg
-callable_error error_input_buffer_overrun, error_input_buffer_overrun_msg
-callable_error error_ib_overrun_hard, error_ib_overrun_hard_msg
-callable_error error_ib_underrun_hard, error_ib_underrun_hard_msg
-callable_error error_init_fail_filename, error_init_fail_filename_msg
-callable_error error_init_bad_filename,  error_init_bad_filename_msg
-callable_error error_init_long_filename, error_init_long_filename_msg
-callable_error error_init_file_no_exist, error_init_file_no_exist_msg
-callable_error error_fp_stack_overflow, error_fp_stack_overflow_msg
-callable_error error_fp_stack_underflow, error_fp_stack_underflow_msg
-callable_error error_malloc_during_init, error_malloc_during_init_msg
+; post: IP points to quit
+throw:
+    mov rbp, [rel main_rbp]
+    mov rsp, rbp
+    and rsp, -0x10
+    mov qword [rel state], 0
+    sub rsp, 32
+    ; jmp source must put pointer to error message into rcx
+    call printf
+    add rsp, 32
+    lea DATA_TOS_REG, [rel data_stack]
+    lea RTRN_TOS_REG, [rel return_stack]
+    lea IP_REG, [rel label_quit + CFA_OFFSET + 2*POINTER_SIZE] ; explicitly skip docol
+    mov rbp, [rel main_rbp]
+    _NEXT
+
+error_target error_return_overflow, error_return_overflow_msg
+error_target error_return_underflow, error_return_underflow_msg
+error_target error_data_underflow, error_data_underflow_msg
+error_target error_data_overflow, error_data_overflow_msg
+error_target error_bad_numeric_literal, error_bad_numeric_literal_msg
+error_target error_bad_base, error_bad_base_msg
+error_target error_input_buffer_overrun, error_input_buffer_overrun_msg
+error_target error_ib_overrun_hard, error_ib_overrun_hard_msg
+error_target error_ib_underrun_hard, error_ib_underrun_hard_msg
+error_target error_init_fail_filename, error_init_fail_filename_msg
+error_target error_init_bad_filename,  error_init_bad_filename_msg
+error_target error_init_long_filename, error_init_long_filename_msg
+error_target error_init_file_no_exist, error_init_file_no_exist_msg
+error_target error_fp_stack_overflow, error_fp_stack_overflow_msg
+error_target error_fp_stack_underflow, error_fp_stack_underflow_msg
+error_target error_malloc_during_init, error_malloc_during_init_msg

@@ -28,7 +28,7 @@ _gmha:
 _do_call:
     ; put the address to call into r11
     mov r11, [IP_REG]
-    stash_vm_state
+    stash_frame_data
     call r11 ; `bind` has done all the work of loading the registers. God help us all.
     add IP_REG, POINTER_SIZE ; step over the data cell
     _NEXT

@@ -4,9 +4,18 @@ section .text
 %include "defines.ninc"
 %include "macros.ninc"
 
-handler_template: ; NOTE: This is a likely place to push the pointer to the win_throw handler
-    mov rax, rsp
-    mov r10, qword 0
+section .data start=0
+frame_data:               dq 0 ; filled by Forth word that calls into Windows
+rtrn_tos:                 dq 0 ; filled by Forth word that calls into Windows
+wp_thread:                dq 0, cfa_cb_ret
+cb_thread_template:       dq 0, cfa_cb_ret
+cfa_cb_ret:               dq _cb_ret
+
+section .text follows=.data align=16
+
+handler_template:
+    mov rax, rsp      ; Stash the pointer to the bottom of any stack arguments we might have.
+    mov r10, qword 0  ; This is where the handler word's XT goes.
     jmp cb_handler
 
 win_throw:
@@ -14,62 +23,38 @@ win_throw:
 
 cb_handler:
 ; enter_call. It leaves rcx, rdx, r8, and r9 untouched.
-; push_vm_state, push in_callback, then subtract 8 more bytes for the pad. rsp is 16-aligned again.
-; Load DATA_TOS_REG from vm_state+8 and RETURN_TOS_REG from vm_state+0.
+; push_frame_data, push in_callback, then subtract 8 more bytes for the pad. rsp is 16-aligned again.
+; Load DATA_TOS_REG from frame_data+8 and RTRN_TOS_REG from frame_data+0.
 ; Store 1 in in_callback.
 ; Point IP_REG at thread cell 0.
 ; _NEXT.
-    push rbx
-    push rbp
-    push rdi
-    push rsi
-    push r12
-    push r13
-    push r14
-    push r15
-    mov rbp, rsp
-    sub rsp, 8  ; TODO: push address to callback throw handler onto the stack.
-    push_vm_state ; push vm state ; TODO: This value can no longer line in a variable, it must be put onto the stack
-    push qword [rel in_callback]  ; TODO: This will be handled by having stack-dependent error handlers
-    add rax, 8 ; move to address of first argument
-    push rax ; Needs a word to latch this pushed value
-    ; load DATA_TOS_REG and RETURN_TOS_REG
-    mov DATA_TOS_REG, [rel vm_state +  POINTER_SIZE]
-    mov RETURN_TOS_REG, [rel vm_state]
-    ; note that we're in a callback
-    mov qword [rel in_callback], 1 ; TODO: This might not be necessary if we put pointers to `throw` on the stack
+    enter_call
+    mov r11, [frame_data]
+    mov RTRN_TOS_REG, [r11]
+    mov DATA_TOS_REG, [r11 + 8]
+    add rax, 8          ; move to address of first argument
+    push qword 0        ; rsp>|<NULL>
+    push rax            ; rsp>|<*sargs><NULL>
+    lea rax, [cb_throw]
+    push rax            ; rsp>|<*cb_throw><*sargs><NULL>
+    xor rax, rax
     ; set IP_REG and _NEXT
     mov IP_REG, r10
     _NEXT
 
+_cb_ret:
+    ds_underflow 1
+    stack_popq rax, DATA_TOS_REG
+    leave_call
+    ret
+
 ; private word for callback return
 
-cfa_cb_ret:                 dq _cb_ret
-
-_cb_ret:
-    push rcx
-    push rdx
-    ds_underflow 1
-    pop rdx
-    pop rcx
-    stack_popq rax, DATA_TOS_REG
-    add rsp, 8
-    pop qword [rel in_callback]
-    pop_vm_state
-    mov rsp, rbp
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rsi
-    pop rdi
-    pop rbp
-    pop rbx
+cb_throw:
+    int3
     ret
 
 section .data
-wp_thread:              dq 0, cfa_cb_ret
-cb_thread_template:     dq 0, cfa_cb_ret
 
 section .text
 

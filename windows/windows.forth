@@ -599,5 +599,3 @@ var dummy
 \ If I did this, then then the rest of the address table, if I
 \ wanted one, would start right after it.
 
-\ Design:
-\ 1. Addresses are manually patched with magic numbers
