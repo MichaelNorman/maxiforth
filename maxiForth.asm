@@ -356,8 +356,10 @@ section .bss
     negative              resb 1
     digit_buffer          resb 31
     number_buffer         resb 33
-    frame_data            resq 2 ; RTRN_TOS_REG, DATA_TOS_REG
-    frm_throw             resq 1
+    frame_data:
+    rtrn_tos              resq 1 ; RTRN_TOS_REG, DATA_TOS_REG
+    data_tos              resq 1
+    ; frm_throw             resq 1
 
 
 section .text
@@ -396,6 +398,7 @@ main:
     enter_call
     lea r8, [rel throw]
     push r8
+    mov rbp, rsp
     lea DATA_TOS_REG, [rel data_stack]
     lea RTRN_TOS_REG, [rel return_stack]
     lea r8, [rel file_pointer_stack]
@@ -462,7 +465,7 @@ main:
     jmp error_init_file_no_exist
 
 
-get_init: ; TODO: PUSH THROW HANDLER BECAUSE IT THROWS FORTH ERRORS
+get_init: ; NOTE: get_init does "sub rsp, 32" once and restores on exit.
     push rbp
     mov rbp, rsp
     sub rsp, 8
@@ -810,6 +813,7 @@ oct_convert:
 
 ; post: IP points to quit
 throw:
+    int3
     mov rbp, [rel main_rbp]
     mov rsp, rbp
     and rsp, -0x10

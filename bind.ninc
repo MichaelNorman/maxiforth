@@ -6,7 +6,9 @@
 _lla:
     ds_underflow 1
     stack_popq rcx, DATA_TOS_REG ; lpLibFileName
+    sub rsp, 32
     call LoadLibraryA
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     _NEXT
 
@@ -14,21 +16,25 @@ _gpa:
     ds_underflow 2
     stack_popq rdx, DATA_TOS_REG ; lpProcName
     stack_popq rcx, DATA_TOS_REG ; hModule
+    sub rsp, 32
     call GetProcAddress
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     _NEXT
 
 _gmha:
     ds_underflow 1
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call GetModuleHandleA
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     _NEXT
 
 _do_call:
     ; put the address to call into r11
     mov r11, [IP_REG]
-    stash_frame_data
+    ; stash_frame_data
     call r11 ; `bind` has done all the work of loading the registers. God help us all.
     add IP_REG, POINTER_SIZE ; step over the data cell
     _NEXT

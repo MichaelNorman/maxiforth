@@ -624,7 +624,9 @@ _to_number:
     ds_underflow 1
     ds_overflow 1
     stack_popq r8, DATA_TOS_REG
+    sub rsp, 32
     call to_number
+    add rsp, 32
     stack_pushq rdx, DATA_TOS_REG
     stack_pushq rax, DATA_TOS_REG
     _NEXT
@@ -669,6 +671,7 @@ skip_space:
 _word:
     ds_underflow 1
     ; skip leading spaces
+
     call skip_space
 
     mov r10, [DATA_TOS_REG - POINTER_SIZE] ; moving write address
@@ -952,7 +955,9 @@ _abort:
     ; call fclose on the handle
     sub rcx, 8
     mov rcx, [rcx]
+    sub rsp, 32
     call fclose
+    add rsp, 32
     ; decrement the handle
     sub qword [rel fp_tos], 8
     jmp .free_next_handle
@@ -972,7 +977,9 @@ _abort:
     mov qword [rel latest], r8         ; Update latest
     .clean_latest:
     mov rcx, okstr
+    sub rsp, 32
     call printf
+    add rsp, 32
     jmp main.start
 
 ; ********************** file I/O ************************** ;
@@ -986,7 +993,9 @@ _fopen:
     ; c_reg_stash
     stack_popq rdx, DATA_TOS_REG
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fopen
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -996,7 +1005,9 @@ _fclose:
     ds_underflow 1
     ; c_reg_stash
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fclose
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1011,7 +1022,9 @@ _fread:
     stack_popq r8, DATA_TOS_REG
     stack_popq rdx, DATA_TOS_REG
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fread
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1026,7 +1039,9 @@ _fwrite:
     stack_popq r8, DATA_TOS_REG
     stack_popq rdx, DATA_TOS_REG
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fwrite
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1038,7 +1053,9 @@ _fputs:
     ; c_reg_stash
     stack_popq rdx, DATA_TOS_REG
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fputs
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1055,7 +1072,9 @@ _fseek:
     stack_popq r8, DATA_TOS_REG
     stack_popq rdx, DATA_TOS_REG
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fseek
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1065,7 +1084,9 @@ _ftell:
     ds_underflow 1
     ; c_reg_stash
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call ftell
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1073,14 +1094,18 @@ _ftell:
 _rewind:
     ds_underflow 1
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call rewind
+    add rsp, 32
     _NEXT
 ; ( ... fpointer -- eof) pushes 0 to data stack if read past EOF, otherwise pushes nonzero: feof
 _feof:
     ds_underflow 1
     ; c_reg_stash
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call fseek
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1090,7 +1115,9 @@ _ferror:
     ds_underflow 1
     ; c_reg_stash
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call ferror
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1100,7 +1127,9 @@ _clearerr:
     ds_underflow 1
     ; c_reg_stash
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call clearerr
+    add rsp, 32
     stack_pushq rax, DATA_TOS_REG
     ; c_reg_restore
     _NEXT
@@ -1128,43 +1157,43 @@ _fps_size:
 _malloc:
     ds_underflow 1
     c_reg_stash
-    sub rsp, 32
     stack_popq rcx, DATA_TOS_REG
+    sub rsp, 32
     call malloc
-    stack_pushq rax, DATA_TOS_REG ; ptr
     add rsp, 32
+    stack_pushq rax, DATA_TOS_REG ; ptr
     c_reg_restore
     _NEXT
 
 _calloc:
     ds_underflow 2
     c_reg_stash
-    sub rsp, 32
     stack_popq rdx, DATA_TOS_REG ; size
     stack_popq rcx, DATA_TOS_REG ; num
+    sub rsp, 32
     call calloc
-    stack_pushq rax, DATA_TOS_REG ;ptr
     add rsp, 32
+    stack_pushq rax, DATA_TOS_REG ;ptr
     c_reg_restore
     _NEXT
 
 _realloc:
     ds_underflow 2
     c_reg_stash
-    sub rsp, 32
     stack_popq rdx, DATA_TOS_REG ; size
     stack_popq rcx, DATA_TOS_REG ; ptr
+    sub rsp, 32
     call realloc
-    stack_pushq rax, DATA_TOS_REG ; ptr
     add rsp, 32
+    stack_pushq rax, DATA_TOS_REG ; ptr
     c_reg_restore
     _NEXT
 
 _free:
     ds_underflow 1
     c_reg_stash
-    sub rsp, 32
     stack_popq rcx, DATA_TOS_REG ; ptr
+    sub rsp, 32
     call free
     add rsp, 32
     c_reg_restore
@@ -1172,6 +1201,7 @@ _free:
 
 ; *************************** ffi ************************ ;
 
+; TODO: Finish removing this
 _vms:
     ds_overflow 1
     lea r8, [rel frame_data]

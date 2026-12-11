@@ -12,8 +12,8 @@
 ; which throw handler pointer to push. This is to allow callbacks to push runtime-
 ; specific handlers.
 %macro enter_call 0
-    push rbx
     push rbp
+    push rbx
     push rdi
     push rsi
     push r12
@@ -31,8 +31,8 @@
     pop r12
     pop rsi
     pop rdi
-    pop rbp
     pop rbx
+    pop rbp
 %endmacro
 
 ; pre : limit is one unit past the writable region. tos points to the next location that will be written
@@ -105,7 +105,7 @@
         ; mov rax, rsp
         ; add rax, 8
         int3
-        jmp [rsp]
+        jmp [rsp] ; + 8]
 %endmacro
 
 %macro call_c 2 ; TODO: Integrate this with the enter_call/leave_call macros (or just omit)
