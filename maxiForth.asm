@@ -356,7 +356,6 @@ section .bss
     negative              resb 1
     digit_buffer          resb 31
     number_buffer         resb 33
-    in_callback           resq 1
     frame_data            resq 2 ; RTRN_TOS_REG, DATA_TOS_REG
     frm_throw             resq 1
 
@@ -404,7 +403,6 @@ main:
     mov [rel main_rbp], rbp
 
     ; start out not in a callback
-    mov qword [rel in_callback], 0
     mov qword [rel bytes_read], 0
 
     ; set up our initial state

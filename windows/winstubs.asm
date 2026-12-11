@@ -1,15 +1,17 @@
+%include "../defines.ninc"
+%include "../macros.ninc"
 bits 64
 default rel
 section .text
-%include "defines.ninc"
-%include "macros.ninc"
 
 section .data start=0
 frame_data:               dq 0 ; filled by Forth word that calls into Windows
 rtrn_tos:                 dq 0 ; filled by Forth word that calls into Windows
+ptr_printf:               dq 0 ; Must be filled by Forth to enable printing of error messages
 wp_thread:                dq 0, cfa_cb_ret
 cb_thread_template:       dq 0, cfa_cb_ret
 cfa_cb_ret:               dq _cb_ret
+
 
 section .text follows=.data align=16
 
@@ -17,9 +19,6 @@ handler_template:
     mov rax, rsp      ; Stash the pointer to the bottom of any stack arguments we might have.
     mov r10, qword 0  ; This is where the handler word's XT goes.
     jmp cb_handler
-
-win_throw:
-    ret
 
 cb_handler:
 ; enter_call. It leaves rcx, rdx, r8, and r9 untouched.
@@ -51,12 +50,12 @@ _cb_ret:
 ; private word for callback return
 
 cb_throw:
-    int3
+    sub rsp, 32
+    call [rel ptr_printf]
+    add rsp, 32
+    mov rax, 0 ; A default "failure" value.
+    leave_call
     ret
-
-section .data
-
-section .text
 
 ; words for pushing the addresses of WndProc and cb_thread
 
