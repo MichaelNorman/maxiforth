@@ -104,7 +104,7 @@
         ; jump to address stored on the data stack
         ; mov rax, rsp
         ; add rax, 8
-        int3
+        ; int3
         jmp [rsp] ; + 8]
 %endmacro
 

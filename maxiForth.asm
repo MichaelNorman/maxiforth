@@ -813,7 +813,6 @@ oct_convert:
 
 ; post: IP points to quit
 throw:
-    int3
     mov rbp, [rel main_rbp]
     mov rsp, rbp
     and rsp, -0x10
