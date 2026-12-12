@@ -5,7 +5,8 @@ default rel
 section .text
 
 section .data start=0
-frame_data:               dq 0 ; filled by Forth word that calls into Windows
+frame_data:
+data_tos:                 dq 0 ; filled by Forth word that calls into Windows
 rtrn_tos:                 dq 0 ; filled by Forth word that calls into Windows
 ptr_printf:               dq 0 ; Must be filled by Forth to enable printing of error messages
 wp_thread:                dq 0, cfa_cb_ret
@@ -49,7 +50,7 @@ _cb_ret:
 
 ; private word for callback return
 
-cb_throw:
+cb_throw: ; Don't reset the Forth runtime because rtrn_stack must correspond with machine stack frame info
     sub rsp, 32
     call [rel ptr_printf]
     add rsp, 32

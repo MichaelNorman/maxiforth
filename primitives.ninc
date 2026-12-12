@@ -1,1219 +1,1225 @@
-%ifndef DEFINES
-%include "defines.ninc"
-%endif
-
-section .text
-
-%include "bind.ninc"
-
-; ******************** IP manipulation ************************* ;
-
-; pre : IP points at a cell with a valid CFA
-; post: The CFA pointed to by IP is in W, IP advances one cell, execution has jumped to [W]
-; summary: Walks along a string of CFAs and runs them.
-; VESTIGIAL: InlineD via  macro _NEXT
-; _next:
-;    mov W_REG, [IP_REG]
-;    add IP_REG, POINTER_SIZE
-;    jmp [W_REG]
-
-;%macro _NEXT 0
-;    mov W_REG, [IP_REG]
-;    add IP_REG, POINTER_SIZE
-;    jmp [W_REG]
-;%endmacro
-
-; pre : W holds the CFA of a valid colon definition whose following token begins the word's body
-; post: IP has been pushed onto the return stack, IP points at start of colon definition body
-; summary: Saves outer location, the word that called us, and begins crawling a colon-defined word that
-;          was called from another context, whether that was the outer loop or a running word.
-;          IOW: Execution continues at inner context.
-_docol:
-    rs_overflow 1
-    stack_pushq IP_REG, RTRN_TOS_REG
-    lea IP_REG, [W_REG + 2*POINTER_SIZE]
-    _NEXT
-
-; pre: Return stack contains pointer to outer context
-; post: Outer context is popped off of return stack into IP_REG. Execution continues at outer context
-_exit:
-    rs_underflow 1
-    stack_popq IP_REG, RTRN_TOS_REG
-    _NEXT
-
-_dovar:
-    ds_overflow 1
-    mov r8, W_REG
-    add r8, 2*POINTER_SIZE
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_do_does:
-    ds_overflow 1
-    rs_overflow 1
-    lea r8, [W_REG + 2*POINTER_SIZE]      ; location of PFA that contains the data that does will use.
-    stack_pushq r8, DATA_TOS_REG          ; leave it on the data stack for safekeeping
-    stack_pushq IP_REG, RTRN_TOS_REG
-    mov IP_REG, [W_REG + POINTER_SIZE]
-    _NEXT
-
-
-; *********************** branching primitives *************** ;
-_branch:
-    mov r8, [IP_REG]
-    add IP_REG, r8
-    _NEXT
-
-_0branch:
-    ds_underflow 1
-    stack_popq r8, DATA_TOS_REG
-    test r8, r8
-    jnz .no_jmp
-    ; read value in slot after 0branch in running word
-    mov r8, [IP_REG]
-    add IP_REG, r8
-    _NEXT
-    .no_jmp:
-    ; skip value in slot after 0branch in running word. Essentially `continue`.
-    add IP_REG, POINTER_SIZE
-    _NEXT
-
-_lit:
-    ds_overflow 1
-    mov r8, [IP_REG]
-    stack_pushq r8, DATA_TOS_REG
-    add IP_REG, POINTER_SIZE
-    _NEXT
-
-; ************************** os boundary ************************ ;
-
-_key:
-    ds_overflow 1
-    xor rax, rax
-    call_c _getch, 32
-    stack_pushq rax, DATA_TOS_REG
-    _NEXT
-
-_emit:
-    ds_underflow 1
-    stack_popq rcx, DATA_TOS_REG
-    call_c _putch, 32
-    _NEXT
-
-_ctype:
-    ds_underflow 1
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call printf
-    add rsp, 32
-    _NEXT
-
-_type:
-    ds_underflow 1
-    stack_popq rcx, DATA_TOS_REG
-    add rcx, POINTER_SIZE
-    sub rsp, 32
-    call printf
-    add rsp, 32
-    _NEXT
-; *************************** stack manipulation ******************** ;
-
-_dup:
-    ds_underflow 1
-    ds_overflow 1
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_db_dup:
-    int3
-    ds_underflow 1
-    int3
-    ds_overflow 1
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-
-_2dup:
-    ds_underflow 2
-    ds_overflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE] ; 1 below TOS
-    mov r9, [DATA_TOS_REG - CELL_SIZE]   ; 2 below TOS
-    mov [DATA_TOS_REG], r8
-    mov [DATA_TOS_REG + CELL_SIZE], r9
-    add DATA_TOS_REG, 2*CELL_SIZE
-    _NEXT
-
-_drop:
-    ds_underflow 1
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_swap:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    mov r9, [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r9
-    mov [DATA_TOS_REG - CELL_SIZE], r8
-    _NEXT
-
-_over:
-    ds_underflow 2
-    ds_overflow 1
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_rot:
-    ds_underflow 3
-    mov r8, [DATA_TOS_REG - 3*CELL_SIZE]
-    mov r9, [DATA_TOS_REG - 2*CELL_SIZE]
-    mov [DATA_TOS_REG - 3*CELL_SIZE], r9
-    mov r9, [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r9
-    mov [DATA_TOS_REG - CELL_SIZE], r8
-    _NEXT
-
-_to_return:
-    ds_underflow 1
-    rs_overflow 1
-    stack_popq r8, DATA_TOS_REG
-    int3
-    stack_pushq r8, RTRN_TOS_REG
-    _NEXT
-
-_to_data:
-    rs_underflow 1
-    ds_overflow 1
-    stack_popq r8, RTRN_TOS_REG
-    stack_pushq r8, DATA_TOS_REG
-
-    _NEXT
-
-_get_sp:
-    ds_overflow 1
-    stack_pushq DATA_TOS_REG, DATA_TOS_REG
-    _NEXT
-
-_get_rp:
-    ds_overflow 1
-    stack_pushq DATA_TOS_REG, RTRN_TOS_REG
-    _NEXT
-
-; ********************* state variables ********************* ;
-%macro pushvar 2
-push%1:
-    ds_overflow 1
-    lea r8, [rel %2]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-%endmacro
-
-pushvar _wbuf, word_buffer
-pushvar _dp, here
-pushvar _state, state
-pushvar _latest, latest
-pushvar _base, base
-
-_here:
-    ds_overflow 1
-    mov r8, [rel here]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_input_pos:
-    ds_overflow 1
-    lea r8, [rel input_pos]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_input_buffer:
-    ds_overflow 2
-    lea r8, [rel input_buffer]
-    stack_pushq r8, DATA_TOS_REG
-    mov r8, INPUT_BUFFER_SIZE
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_tib:
-    ds_overflow 1
-    lea r8, [rel input_buffer]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_tib_len:
-    ds_overflow 1
-    mov r8, [rel bytes_read]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_tib_max:
-    ds_overflow 1
-    mov r8, INPUT_BUFFER_SIZE - 1
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-; ********************* memory read/write ********************* ;
-_get:
-    ds_underflow 1
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    mov r8, [r8]
-    mov [DATA_TOS_REG - CELL_SIZE], r8
-    _NEXT
-
-_store:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE]    ; ADDR
-    mov r9, [DATA_TOS_REG - 2*CELL_SIZE]  ; VALUE
-    mov [r8], r9
-    sub DATA_TOS_REG, 2*CELL_SIZE
-    _NEXT
-
-_char_get:
-    ds_underflow 1
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    movzx r8d, byte [r8]
-    mov [DATA_TOS_REG - CELL_SIZE], r8
-    _NEXT
-
-_char_store:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE]    ; ADDR
-    movzx r9d, byte [DATA_TOS_REG - 2*CELL_SIZE]  ; VALUE
-    mov byte [r8], r9b
-    sub DATA_TOS_REG, 2*CELL_SIZE
-    _NEXT
-
-_cmove_desc:
-    ds_underflow 3
-    stack_popq rcx, DATA_TOS_REG ; count
-    stack_popq rdi, DATA_TOS_REG ; dest
-    lea rdi, [rdi + rcx - 1]
-    stack_popq rsi, DATA_TOS_REG ; src
-    lea rsi, [rsi + rcx - 1]
-    std
-    rep movsb
-    cld
-    _NEXT
-
-_cmove_asc:
-    ds_underflow 3
-    stack_popq rcx, DATA_TOS_REG ; count
-    stack_popq rdi, DATA_TOS_REG ; dest
-    stack_popq rsi, DATA_TOS_REG ; src
-    cld
-    rep movsb
-    _NEXT
-
-_wb_to_pad:
-    ds_overflow 1
-    ; mov rcx, 41 ;
-    mov rcx, 40 ; [length(8)][chars(31)][0(1)]
-    mov rax, 0
-    lea rdi, [rel pad]
-    rep stosb
-
-    lea rsi, [rel word_buffer]
-    lea rdi, [rel pad]
-    ; convert byte to qword in transit to pad
-    movzx r8d, byte [rsi]
-    ; mov rcx, 33
-    mov rcx, 31
-    mov [rdi], r8
-    ; account for the just-written qword in pad
-    add rdi, POINTER_SIZE
-    ; skip the length byte in word_buffer
-    add rsi, 1
-    cld
-    rep movsb
-    lea r8, [rel pad]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_pad:
-    ds_overflow 1
-    lea r8, [rel pad]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-; ******************** guts ************************;
-
-_rp0:
-    ds_overflow 1
-    lea r8, [rel return_stack]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_sp0:
-    ds_overflow 1
-    lea r8, [rel data_stack]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_rp_store:
-    ds_underflow 1
-    stack_popq RTRN_TOS_REG, DATA_TOS_REG
-    _NEXT
-
-_sp_store:
-    ds_underflow 1
-    stack_popq DATA_TOS_REG, DATA_TOS_REG
-    _NEXT
-
-; *********************** arithmetic ************************** ;
-
-_add:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    add r8, [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r8
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_sub:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub r8, [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r8
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_and:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    and r8, [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r8
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_invert:
-    ds_underflow 1
-    not qword [DATA_TOS_REG - CELL_SIZE]
-    _NEXT
-
-_mul:
-    ds_underflow 2
-    mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
-    imul qword [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], rax
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_xor:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    xor r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r8
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_or:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE]
-    or r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], r8
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_div:
-    ds_underflow 2
-    mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
-    cqo
-    idiv qword [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], rax
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_divmod:
-    ds_underflow 2
-    mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
-    cqo
-    idiv qword [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], rdx ; remainder
-    mov [DATA_TOS_REG - CELL_SIZE], rax   ; quotient
-    _NEXT
-
-_mod:
-    ds_underflow 2
-    mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
-    cqo
-    idiv qword [DATA_TOS_REG - CELL_SIZE]
-    mov [DATA_TOS_REG - 2*CELL_SIZE], rdx
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_plus_store:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE] ; addr
-    mov r9, [DATA_TOS_REG - 2*CELL_SIZE] ; n
-    add qword [r8], r9
-    sub DATA_TOS_REG, 2*CELL_SIZE
-    _NEXT
-
-_sub_store:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - CELL_SIZE] ; addr
-    mov r9, [DATA_TOS_REG - 2*CELL_SIZE] ; n
-    sub qword [r8], r9
-    sub DATA_TOS_REG, 2*CELL_SIZE
-    _NEXT
-
-_lshift:
-    ds_underflow 2
-    movzx ecx, byte [DATA_TOS_REG - CELL_SIZE]
-    shl qword [DATA_TOS_REG - 2*CELL_SIZE], cl
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-_rshift:
-    ds_underflow 2
-    movzx ecx, byte [DATA_TOS_REG - CELL_SIZE] ; cl
-    shr qword [DATA_TOS_REG - 2*CELL_SIZE], cl
-    sub DATA_TOS_REG, CELL_SIZE
-    _NEXT
-
-; ************************ comparison ******************** ;
-
-_lt:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    jl .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], -0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_lte:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    jle .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_eq:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    je .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_gte:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    jge .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_gt:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    jg .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_0eq:
-    ds_underflow 1
-    cmp qword [DATA_TOS_REG - CELL_SIZE], 0
-    je .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_0lt:
-    ds_underflow 1
-    cmp qword [DATA_TOS_REG - CELL_SIZE], 0
-    jl .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_0gt:
-    ds_underflow 1
-    cmp qword [DATA_TOS_REG - CELL_SIZE], 0
-    jg .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_ult:
-    ds_underflow 2
-    mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp r8, [DATA_TOS_REG]
-    jb .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-_ne:
-    ds_underflow 2
-    mov r8, qword [DATA_TOS_REG - 2*CELL_SIZE]
-    sub DATA_TOS_REG, CELL_SIZE
-    cmp qword [DATA_TOS_REG], r8
-    jne .true
-    mov qword [DATA_TOS_REG - CELL_SIZE], 0
-    _NEXT
-    .true:
-    mov qword [DATA_TOS_REG - CELL_SIZE], -1
-    _NEXT
-
-; ********************* dictionary / compilation ****************** ;
-
-
-_find_word:
-    ds_underflow 1
-    ds_overflow 1
-    stack_popq r8, DATA_TOS_REG ; addr
-    sub rsp, 32
-    call _find
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG ; addr | XT
-    stack_pushq rdx, DATA_TOS_REG ; 0 = not found (nos=addr), -1 = regular (nos=XT), 1 = immediate (nos=XT)
-    _NEXT
-
-_comma: ; write TOS to here, increment here
-    ds_underflow 1
-    stack_popq r8, DATA_TOS_REG
-    mov r9, [rel here]
-    mov [r9], r8
-    add qword [rel here], CELL_SIZE
-    _NEXT
-
-_char_comma:
-    ds_underflow 1
-    stack_popq r8, DATA_TOS_REG
-    mov r9, [rel here]
-    mov byte [r9], r8b
-    add qword [rel here], 1
-    _NEXT
-
-; (addr -- <value> <success>)
-_to_number:
-    ds_underflow 1
-    ds_overflow 1
-    stack_popq r8, DATA_TOS_REG
-    sub rsp, 32
-    call to_number
-    add rsp, 32
-    stack_pushq rdx, DATA_TOS_REG
-    stack_pushq rax, DATA_TOS_REG
-    _NEXT
-
-
-; ************************* outer loop ********************** ;
-
-_accept: ;TODO: implement
-    _NEXT
-
-; skip_space operates on input_buffer and input_pos, and relies on input_buffer being terminated with `\n\0`
-skip_space:
-    push rbp
-    mov rbp, rsp
-    lea r8, [rel input_buffer]
-    mov r9, [rel input_pos]
-    add r8, r9
-    xor r10, r10
-    .skip_loop:
-        mov r10b, [r8]
-        cmp r10b, 32
-        je .inc_and_loop
-        cmp r10b, 10
-        je .inc_and_loop
-        cmp r10b, 13
-        je .inc_and_loop
-        cmp r10b, 9
-        je .inc_and_loop
-        lea r9, [rel input_buffer]
-        sub r8, r9
-        mov [rel input_pos], r8
-        mov rsp, rbp
-        pop rbp
-        ret
-        .inc_and_loop:
-            inc r8
-            jmp .skip_loop
-
-
-; input_buffer must terminate with `\n\0`
-; ( addr -- addr )
-_word:
-    ds_underflow 1
-    ; skip leading spaces
-
-    call skip_space
-
-    mov r10, [DATA_TOS_REG - POINTER_SIZE] ; moving write address
-    push r15
-    mov r15, r10 ; stable address
-    ; zero out word_buffer
-    mov rdi, r10
-    mov rcx, 4
-    xor rax, rax
-    rep stosq
-
-    ; initialize read position
-    lea r8, [rel input_buffer]
-    mov r9, [rel input_pos]
-    add r8, r9
-
-    ; get initial write position
-    inc r10
-    .word_loop:
-        ; load character
-        movzx r9d, byte [r8]
-        ;   if character is white space (including '\n`)
-        ;    update and _NEXT
-        cmp r9b, 0
-        je .exit
-        cmp r9b, 10
-        je .exit
-        cmp r9b, 13
-        je .exit
-        cmp r9b, 9
-        je .exit
-        cmp r9b, 32
-        je .exit
-        ; if not at buffer end, write character and increment positions and counts
-        movzx r11d, byte [r15]
-        cmp r11b, 31
-        ; I've already written 31 characters, which is the limit
-        jae .no_write
-        ; write and increment
-        mov [r10], r9b
-        inc r10 ; actual write position
-        ; update count for word string
-        inc byte [r15] ; actual count
-        ; move the read position forward
-        inc r8 ; actual read position
-        jmp .word_loop
-
-        .no_write:
-            inc r8 ; increment read position
-            jmp .word_loop
-    .exit:
-        ; update input_pos, the index into the buffer where the next character will be read.
-        lea r9, [rel input_buffer]
-        sub r8, r9
-        mov [rel input_pos], r8
-        pop r15
+%ifndef PRIMITIVES
+    %define PRIMITIVES
+    %include "defines.ninc"
+    %include "macros.ninc"
+    %include "bind.ninc"
+
+    section .data
+    qstr                           db " ?", 10, 0
+    okstr                          db " ok", 10, 0
+
+    section .text
+
+
+    ; ******************** IP manipulation ************************* ;
+
+    ; pre : IP points at a cell with a valid CFA
+    ; post: The CFA pointed to by IP is in W, IP advances one cell, execution has jumped to [W]
+    ; summary: Walks along a string of CFAs and runs them.
+    ; VESTIGIAL: InlineD via  macro _NEXT
+    ; _next:
+    ;    mov W_REG, [IP_REG]
+    ;    add IP_REG, POINTER_SIZE
+    ;    jmp [W_REG]
+
+    ;%macro _NEXT 0
+    ;    mov W_REG, [IP_REG]
+    ;    add IP_REG, POINTER_SIZE
+    ;    jmp [W_REG]
+    ;%endmacro
+
+    ; pre : W holds the CFA of a valid colon definition whose following token begins the word's body
+    ; post: IP has been pushed onto the return stack, IP points at start of colon definition body
+    ; summary: Saves outer location, the word that called us, and begins crawling a colon-defined word that
+    ;          was called from another context, whether that was the outer loop or a running word.
+    ;          IOW: Execution continues at inner context.
+    _docol:
+        rs_overflow 1
+        stack_pushq IP_REG, RTRN_TOS_REG
+        lea IP_REG, [W_REG + 2*POINTER_SIZE]
         _NEXT
 
-_run:
-    ds_underflow 1
-    stack_popq W_REG, DATA_TOS_REG
-    jmp [W_REG]
+    ; pre: Return stack contains pointer to outer context
+    ; post: Outer context is popped off of return stack into IP_REG. Execution continues at outer context
+    _exit:
+        rs_underflow 1
+        stack_popq IP_REG, RTRN_TOS_REG
+        _NEXT
 
-_refill:
-    call refill_internal
-    _NEXT
+    _dovar:
+        ds_overflow 1
+        mov r8, W_REG
+        add r8, 2*POINTER_SIZE
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
 
-; refill input buffer from source
-; TODO: bytes_read disaagrees with the buffer length because it ignores the trailing newline-ish characters
-refill_internal:
-    enter_call
-    lea rdi, [rel throw]
-    push rdi
-    ds_overflow 2
-    ; clear the input buffer
-    lea rdi, [rel input_buffer]
-    mov rcx, INPUT_BUFFER_SIZE
-    mov rax, 0
-    rep stosb
-    ; set >in to 0
-    mov qword [rel input_pos], 0
-    lea rdi, [rel input_buffer] ; rdi is the input_buffer base addreass for the duration of _refill
-    xor rbx, rbx ; rbx is the buffer index for the duration of _refill
-    ;reset bytes_read
-    mov qword [rel bytes_read], 0
-    .get_input:
-    ; decide from where to get our input
-    mov r8, [rel fp_tos]
-    lea r9, [rel file_pointer_stack]
-    cmp r8, r9
-    jne .read_file_line
-    .stdin_loop:
-        cmp rbx, INPUT_BUFFER_SIZE - 1
-        je .at_last_slot
-        jg .hard_overrun ; guard against future edits
-        cmp rbx, 0
-        jl .hard_underrun ; guard against future edits
-        ; somewhere in input buffer
+    _do_does:
+        ds_overflow 1
+        rs_overflow 1
+        lea r8, [W_REG + 2*POINTER_SIZE]      ; location of PFA that contains the data that does will use.
+        stack_pushq r8, DATA_TOS_REG          ; leave it on the data stack for safekeeping
+        stack_pushq IP_REG, RTRN_TOS_REG
+        mov IP_REG, [W_REG + POINTER_SIZE]
+        _NEXT
+
+
+    ; *********************** branching primitives *************** ;
+    _branch:
+        mov r8, [IP_REG]
+        add IP_REG, r8
+        _NEXT
+
+    _0branch:
+        ds_underflow 1
+        stack_popq r8, DATA_TOS_REG
+        test r8, r8
+        jnz .no_jmp
+        ; read value in slot after 0branch in running word
+        mov r8, [IP_REG]
+        add IP_REG, r8
+        _NEXT
+        .no_jmp:
+        ; skip value in slot after 0branch in running word. Essentially `continue`.
+        add IP_REG, POINTER_SIZE
+        _NEXT
+
+    _lit:
+        ds_overflow 1
+        mov r8, [IP_REG]
+        stack_pushq r8, DATA_TOS_REG
+        add IP_REG, POINTER_SIZE
+        _NEXT
+
+    ; ************************** os boundary ************************ ;
+
+    _key:
+        ds_overflow 1
         xor rax, rax
-        sub rsp, 32
-        call _getch
-        add rsp, 32
-        mov r9, rax
-        cmp r9b, 13
-        jne .not_end
-        mov [rdi + rbx], r9b ; store the value
-        jmp .final
-        .not_end:
-            cmp r9b, 8 ; backspace
-            je .handle_backspace
-            cmp r9b, 127 ; treat delete as backspace
-            je .handle_backspace
-            cmp r9b, 0 ; control code for things we ignore
-            je .consume_and_loop
-            cmp r9b, 0xE0 ; control code that preceds DEL, which we respect as backspace
-            je .check_del
-            jmp .no_backspace
+        call_c _getch, 32
+        stack_pushq rax, DATA_TOS_REG
+        _NEXT
 
-        .hard_underrun:
-            jmp error_ib_underrun_hard
-        .hard_overrun:
-            jmp error_ib_overrun_hard
-        .at_last_slot:
+    _emit:
+        ds_underflow 1
+        stack_popq rcx, DATA_TOS_REG
+        call_c _putch, 32
+        _NEXT
+
+    _ctype:
+        ds_underflow 1
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call printf
+        add rsp, 32
+        _NEXT
+
+    _type:
+        ds_underflow 1
+        stack_popq rcx, DATA_TOS_REG
+        add rcx, POINTER_SIZE
+        sub rsp, 32
+        call printf
+        add rsp, 32
+        _NEXT
+    ; *************************** stack manipulation ******************** ;
+
+    _dup:
+        ds_underflow 1
+        ds_overflow 1
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _db_dup:
+        int3
+        ds_underflow 1
+        int3
+        ds_overflow 1
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+
+    _2dup:
+        ds_underflow 2
+        ds_overflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE] ; 1 below TOS
+        mov r9, [DATA_TOS_REG - CELL_SIZE]   ; 2 below TOS
+        mov [DATA_TOS_REG], r8
+        mov [DATA_TOS_REG + CELL_SIZE], r9
+        add DATA_TOS_REG, 2*CELL_SIZE
+        _NEXT
+
+    _drop:
+        ds_underflow 1
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _swap:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        mov r9, [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r9
+        mov [DATA_TOS_REG - CELL_SIZE], r8
+        _NEXT
+
+    _over:
+        ds_underflow 2
+        ds_overflow 1
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _rot:
+        ds_underflow 3
+        mov r8, [DATA_TOS_REG - 3*CELL_SIZE]
+        mov r9, [DATA_TOS_REG - 2*CELL_SIZE]
+        mov [DATA_TOS_REG - 3*CELL_SIZE], r9
+        mov r9, [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r9
+        mov [DATA_TOS_REG - CELL_SIZE], r8
+        _NEXT
+
+    _to_return:
+        ds_underflow 1
+        rs_overflow 1
+        stack_popq r8, DATA_TOS_REG
+        int3
+        stack_pushq r8, RTRN_TOS_REG
+        _NEXT
+
+    _to_data:
+        rs_underflow 1
+        ds_overflow 1
+        stack_popq r8, RTRN_TOS_REG
+        stack_pushq r8, DATA_TOS_REG
+
+        _NEXT
+
+    _get_sp:
+        ds_overflow 1
+        stack_pushq DATA_TOS_REG, DATA_TOS_REG
+        _NEXT
+
+    _get_rp:
+        ds_overflow 1
+        stack_pushq DATA_TOS_REG, RTRN_TOS_REG
+        _NEXT
+
+    ; ********************* state variables ********************* ;
+    %macro pushvar 2
+    push%1:
+        ds_overflow 1
+        lea r8, [rel %2]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+    %endmacro
+
+    pushvar _wbuf, word_buffer
+    pushvar _dp, here
+    pushvar _state, state
+    pushvar _latest, latest
+    pushvar _base, base
+
+    _here:
+        ds_overflow 1
+        mov r8, [rel here]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _input_pos:
+        ds_overflow 1
+        lea r8, [rel input_pos]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _input_buffer:
+        ds_overflow 2
+        lea r8, [rel input_buffer]
+        stack_pushq r8, DATA_TOS_REG
+        mov r8, INPUT_BUFFER_SIZE
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _tib:
+        ds_overflow 1
+        lea r8, [rel input_buffer]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _tib_len:
+        ds_overflow 1
+        mov r8, [rel bytes_read]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _tib_max:
+        ds_overflow 1
+        mov r8, INPUT_BUFFER_SIZE - 1
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    ; ********************* memory read/write ********************* ;
+    _get:
+        ds_underflow 1
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        mov r8, [r8]
+        mov [DATA_TOS_REG - CELL_SIZE], r8
+        _NEXT
+
+    _store:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE]    ; ADDR
+        mov r9, [DATA_TOS_REG - 2*CELL_SIZE]  ; VALUE
+        mov [r8], r9
+        sub DATA_TOS_REG, 2*CELL_SIZE
+        _NEXT
+
+    _char_get:
+        ds_underflow 1
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        movzx r8d, byte [r8]
+        mov [DATA_TOS_REG - CELL_SIZE], r8
+        _NEXT
+
+    _char_store:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE]    ; ADDR
+        movzx r9d, byte [DATA_TOS_REG - 2*CELL_SIZE]  ; VALUE
+        mov byte [r8], r9b
+        sub DATA_TOS_REG, 2*CELL_SIZE
+        _NEXT
+
+    _cmove_desc:
+        ds_underflow 3
+        stack_popq rcx, DATA_TOS_REG ; count
+        stack_popq rdi, DATA_TOS_REG ; dest
+        lea rdi, [rdi + rcx - 1]
+        stack_popq rsi, DATA_TOS_REG ; src
+        lea rsi, [rsi + rcx - 1]
+        std
+        rep movsb
+        cld
+        _NEXT
+
+    _cmove_asc:
+        ds_underflow 3
+        stack_popq rcx, DATA_TOS_REG ; count
+        stack_popq rdi, DATA_TOS_REG ; dest
+        stack_popq rsi, DATA_TOS_REG ; src
+        cld
+        rep movsb
+        _NEXT
+
+    _wb_to_pad:
+        ds_overflow 1
+        ; mov rcx, 41 ;
+        mov rcx, 40 ; [length(8)][chars(31)][0(1)]
+        mov rax, 0
+        lea rdi, [rel pad]
+        rep stosb
+
+        lea rsi, [rel word_buffer]
+        lea rdi, [rel pad]
+        ; convert byte to qword in transit to pad
+        movzx r8d, byte [rsi]
+        ; mov rcx, 33
+        mov rcx, 31
+        mov [rdi], r8
+        ; account for the just-written qword in pad
+        add rdi, POINTER_SIZE
+        ; skip the length byte in word_buffer
+        add rsi, 1
+        cld
+        rep movsb
+        lea r8, [rel pad]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _pad:
+        ds_overflow 1
+        lea r8, [rel pad]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    ; ******************** guts ************************;
+
+    _rp0:
+        ds_overflow 1
+        lea r8, [rel return_stack]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _sp0:
+        ds_overflow 1
+        lea r8, [rel data_stack]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+
+    _rp_store:
+        ds_underflow 1
+        stack_popq RTRN_TOS_REG, DATA_TOS_REG
+        _NEXT
+
+    _sp_store:
+        ds_underflow 1
+        stack_popq DATA_TOS_REG, DATA_TOS_REG
+        _NEXT
+
+    ; *********************** arithmetic ************************** ;
+
+    _add:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        add r8, [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r8
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _sub:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub r8, [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r8
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _and:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        and r8, [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r8
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _invert:
+        ds_underflow 1
+        not qword [DATA_TOS_REG - CELL_SIZE]
+        _NEXT
+
+    _mul:
+        ds_underflow 2
+        mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
+        imul qword [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], rax
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _xor:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        xor r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r8
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _or:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE]
+        or r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], r8
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _div:
+        ds_underflow 2
+        mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
+        cqo
+        idiv qword [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], rax
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _divmod:
+        ds_underflow 2
+        mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
+        cqo
+        idiv qword [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], rdx ; remainder
+        mov [DATA_TOS_REG - CELL_SIZE], rax   ; quotient
+        _NEXT
+
+    _mod:
+        ds_underflow 2
+        mov rax, [DATA_TOS_REG - 2*CELL_SIZE]
+        cqo
+        idiv qword [DATA_TOS_REG - CELL_SIZE]
+        mov [DATA_TOS_REG - 2*CELL_SIZE], rdx
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _plus_store:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE] ; addr
+        mov r9, [DATA_TOS_REG - 2*CELL_SIZE] ; n
+        add qword [r8], r9
+        sub DATA_TOS_REG, 2*CELL_SIZE
+        _NEXT
+
+    _sub_store:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - CELL_SIZE] ; addr
+        mov r9, [DATA_TOS_REG - 2*CELL_SIZE] ; n
+        sub qword [r8], r9
+        sub DATA_TOS_REG, 2*CELL_SIZE
+        _NEXT
+
+    _lshift:
+        ds_underflow 2
+        movzx ecx, byte [DATA_TOS_REG - CELL_SIZE]
+        shl qword [DATA_TOS_REG - 2*CELL_SIZE], cl
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    _rshift:
+        ds_underflow 2
+        movzx ecx, byte [DATA_TOS_REG - CELL_SIZE] ; cl
+        shr qword [DATA_TOS_REG - 2*CELL_SIZE], cl
+        sub DATA_TOS_REG, CELL_SIZE
+        _NEXT
+
+    ; ************************ comparison ******************** ;
+
+    _lt:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        jl .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], -0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _lte:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        jle .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _eq:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        je .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _gte:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        jge .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _gt:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        jg .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _0eq:
+        ds_underflow 1
+        cmp qword [DATA_TOS_REG - CELL_SIZE], 0
+        je .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _0lt:
+        ds_underflow 1
+        cmp qword [DATA_TOS_REG - CELL_SIZE], 0
+        jl .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _0gt:
+        ds_underflow 1
+        cmp qword [DATA_TOS_REG - CELL_SIZE], 0
+        jg .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _ult:
+        ds_underflow 2
+        mov r8, [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp r8, [DATA_TOS_REG]
+        jb .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    _ne:
+        ds_underflow 2
+        mov r8, qword [DATA_TOS_REG - 2*CELL_SIZE]
+        sub DATA_TOS_REG, CELL_SIZE
+        cmp qword [DATA_TOS_REG], r8
+        jne .true
+        mov qword [DATA_TOS_REG - CELL_SIZE], 0
+        _NEXT
+        .true:
+        mov qword [DATA_TOS_REG - CELL_SIZE], -1
+        _NEXT
+
+    ; ********************* dictionary / compilation ****************** ;
+
+
+    _find_word:
+        ds_underflow 1
+        ds_overflow 1
+        stack_popq r8, DATA_TOS_REG ; addr
+        sub rsp, 32
+        call _find
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG ; addr | XT
+        stack_pushq rdx, DATA_TOS_REG ; 0 = not found (nos=addr), -1 = regular (nos=XT), 1 = immediate (nos=XT)
+        _NEXT
+
+    _comma: ; write TOS to here, increment here
+        ds_underflow 1
+        stack_popq r8, DATA_TOS_REG
+        mov r9, [rel here]
+        mov [r9], r8
+        add qword [rel here], CELL_SIZE
+        _NEXT
+
+    _char_comma:
+        ds_underflow 1
+        stack_popq r8, DATA_TOS_REG
+        mov r9, [rel here]
+        mov byte [r9], r8b
+        add qword [rel here], 1
+        _NEXT
+
+    ; (addr -- <value> <success>)
+    _to_number:
+        ds_underflow 1
+        ds_overflow 1
+        stack_popq r8, DATA_TOS_REG
+        sub rsp, 32
+        call to_number
+        add rsp, 32
+        stack_pushq rdx, DATA_TOS_REG
+        stack_pushq rax, DATA_TOS_REG
+        _NEXT
+
+
+    ; ************************* outer loop ********************** ;
+
+    _accept: ;TODO: implement
+        _NEXT
+
+    ; skip_space operates on input_buffer and input_pos, and relies on input_buffer being terminated with `\n\0`
+    skip_space:
+        push rbp
+        mov rbp, rsp
+        lea r8, [rel input_buffer]
+        mov r9, [rel input_pos]
+        add r8, r9
+        xor r10, r10
+        .skip_loop:
+            mov r10b, [r8]
+            cmp r10b, 32
+            je .inc_and_loop
+            cmp r10b, 10
+            je .inc_and_loop
+            cmp r10b, 13
+            je .inc_and_loop
+            cmp r10b, 9
+            je .inc_and_loop
+            lea r9, [rel input_buffer]
+            sub r8, r9
+            mov [rel input_pos], r8
+            mov rsp, rbp
+            pop rbp
+            ret
+            .inc_and_loop:
+                inc r8
+                jmp .skip_loop
+
+
+    ; input_buffer must terminate with `\n\0`
+    ; ( addr -- addr )
+    _word:
+        ds_underflow 1
+        ; skip leading spaces
+
+        call skip_space
+
+        mov r10, [DATA_TOS_REG - POINTER_SIZE] ; moving write address
+        push r15
+        mov r15, r10 ; stable address
+        ; zero out word_buffer
+        mov rdi, r10
+        mov rcx, 4
+        xor rax, rax
+        rep stosq
+
+        ; initialize read position
+        lea r8, [rel input_buffer]
+        mov r9, [rel input_pos]
+        add r8, r9
+
+        ; get initial write position
+        inc r10
+        .word_loop:
+            ; load character
+            movzx r9d, byte [r8]
+            ;   if character is white space (including '\n`)
+            ;    update and _NEXT
+            cmp r9b, 0
+            je .exit
+            cmp r9b, 10
+            je .exit
+            cmp r9b, 13
+            je .exit
+            cmp r9b, 9
+            je .exit
+            cmp r9b, 32
+            je .exit
+            ; if not at buffer end, write character and increment positions and counts
+            movzx r11d, byte [r15]
+            cmp r11b, 31
+            ; I've already written 31 characters, which is the limit
+            jae .no_write
+            ; write and increment
+            mov [r10], r9b
+            inc r10 ; actual write position
+            ; update count for word string
+            inc byte [r15] ; actual count
+            ; move the read position forward
+            inc r8 ; actual read position
+            jmp .word_loop
+
+            .no_write:
+                inc r8 ; increment read position
+                jmp .word_loop
+        .exit:
+            ; update input_pos, the index into the buffer where the next character will be read.
+            lea r9, [rel input_buffer]
+            sub r8, r9
+            mov [rel input_pos], r8
+            pop r15
+            _NEXT
+
+    _run:
+        ds_underflow 1
+        stack_popq W_REG, DATA_TOS_REG
+        jmp [W_REG]
+
+    _refill:
+        call refill_internal
+        _NEXT
+
+    ; refill input buffer from source
+    ; TODO: bytes_read disaagrees with the buffer length because it ignores the trailing newline-ish characters
+    refill_internal:
+        enter_call
+        lea rdi, [rel throw]
+        push rdi
+        ds_overflow 2
+        ; clear the input buffer
+        lea rdi, [rel input_buffer]
+        mov rcx, INPUT_BUFFER_SIZE
+        mov rax, 0
+        rep stosb
+        ; set >in to 0
+        mov qword [rel input_pos], 0
+        lea rdi, [rel input_buffer] ; rdi is the input_buffer base addreass for the duration of _refill
+        xor rbx, rbx ; rbx is the buffer index for the duration of _refill
+        ;reset bytes_read
+        mov qword [rel bytes_read], 0
+        .get_input:
+        ; decide from where to get our input
+        mov r8, [rel fp_tos]
+        lea r9, [rel file_pointer_stack]
+        cmp r8, r9
+        jne .read_file_line
+        .stdin_loop:
+            cmp rbx, INPUT_BUFFER_SIZE - 1
+            je .at_last_slot
+            jg .hard_overrun ; guard against future edits
+            cmp rbx, 0
+            jl .hard_underrun ; guard against future edits
+            ; somewhere in input buffer
+            xor rax, rax
             sub rsp, 32
             call _getch
             add rsp, 32
             mov r9, rax
             cmp r9b, 13
-            jne .overflow
-            mov byte [rdi + rbx], 13
+            jne .not_end
+            mov [rdi + rbx], r9b ; store the value
             jmp .final
-        .overflow:
+            .not_end:
+                cmp r9b, 8 ; backspace
+                je .handle_backspace
+                cmp r9b, 127 ; treat delete as backspace
+                je .handle_backspace
+                cmp r9b, 0 ; control code for things we ignore
+                je .consume_and_loop
+                cmp r9b, 0xE0 ; control code that preceds DEL, which we respect as backspace
+                je .check_del
+                jmp .no_backspace
+
+            .hard_underrun:
+                jmp error_ib_underrun_hard
+            .hard_overrun:
+                jmp error_ib_overrun_hard
+            .at_last_slot:
+                sub rsp, 32
+                call _getch
+                add rsp, 32
+                mov r9, rax
+                cmp r9b, 13
+                jne .overflow
+                mov byte [rdi + rbx], 13
+                jmp .final
+            .overflow:
+                jmp error_input_buffer_overrun
+            .consume_and_loop:
+                sub rsp, 32
+                call _getch
+                add rsp, 32
+                ; don't do: inc qword [rel bytes_read]
+                jmp .stdin_loop
+            .check_del:
+                sub rsp, 32
+                call _getch
+                add rsp, 32
+                cmp al, 0x53
+                je .handle_backspace
+                jmp .consume_and_loop
+            .handle_backspace:
+                ; skip if at start of input buffer
+                cmp rbx, 0
+                je .stdin_loop
+                ; patch up the terminal: bsp + ' ' + bsp to erase the character and put the cursor back.
+                xor rcx, rcx
+                mov ecx, 8
+                sub rsp, 32
+                call _putch
+                mov ecx, 32
+                call _putch
+                mov ecx, 8
+                call _putch
+                add rsp, 32
+                ; patch up input_buffer and index
+                dec rbx
+                dec qword [rel bytes_read]
+                mov byte [rdi + rbx], 0
+                jmp .stdin_loop
+            .no_backspace:
+                ; transfer to buffer
+                mov byte [rdi + rbx], r9b
+                ;show user
+                mov rcx, r9
+                sub rsp, 32
+                call _putch
+                add rsp, 32
+                ; increment
+                inc rbx
+                inc qword [rel bytes_read]
+                jmp .stdin_loop
+
+        .read_file_line:
+            ; r8 contains [fp_tos]
+            ; r9 contains &file_pointer_stack
+            ; assumption is that the handle in fp_tos is open in read mode
+            xor rax, rax
+            lea rcx, [rel input_buffer]
+            mov rdx, INPUT_BUFFER_SIZE - 1
+            ; r8 already contains pointer to fp_tos
+            sub r8, POINTER_SIZE
+            mov r8, [r8]
+            sub rsp, 32
+            call fgets
+            add rsp, 32
+            test rax, rax
+            jz .no_data
+            mov rcx, rax
+            mov [rel bytes_read], rax
+            sub rsp, 32
+            call strlen
+            add rsp, 32
+            cmp rax, INPUT_BUFFER_SIZE - 1
+            jl .fgets_ok
+            ; must have 511-byte string.
+            mov r9b, [rel input_buffer + INPUT_BUFFER_SIZE - 2]
+            cmp r9b, 10
+            je .fgets_ok
+            cmp r9b, 13 ; Okay. We'll be robust for files opened in binary mode.
+            je .fgets_ok
             jmp error_input_buffer_overrun
-        .consume_and_loop:
-            sub rsp, 32
-            call _getch
-            add rsp, 32
-            ; don't do: inc qword [rel bytes_read]
-            jmp .stdin_loop
-        .check_del:
-            sub rsp, 32
-            call _getch
-            add rsp, 32
-            cmp al, 0x53
-            je .handle_backspace
-            jmp .consume_and_loop
-        .handle_backspace:
-            ; skip if at start of input buffer
-            cmp rbx, 0
-            je .stdin_loop
-            ; patch up the terminal: bsp + ' ' + bsp to erase the character and put the cursor back.
-            xor rcx, rcx
-            mov ecx, 8
-            sub rsp, 32
-            call _putch
-            mov ecx, 32
-            call _putch
-            mov ecx, 8
-            call _putch
-            add rsp, 32
-            ; patch up input_buffer and index
-            dec rbx
-            dec qword [rel bytes_read]
-            mov byte [rdi + rbx], 0
-            jmp .stdin_loop
-        .no_backspace:
-            ; transfer to buffer
-            mov byte [rdi + rbx], r9b
-            ;show user
-            mov rcx, r9
-            sub rsp, 32
-            call _putch
-            add rsp, 32
-            ; increment
-            inc rbx
-            inc qword [rel bytes_read]
-            jmp .stdin_loop
 
-    .read_file_line:
-        ; r8 contains [fp_tos]
-        ; r9 contains &file_pointer_stack
-        ; assumption is that the handle in fp_tos is open in read mode
-        xor rax, rax
-        lea rcx, [rel input_buffer]
-        mov rdx, INPUT_BUFFER_SIZE - 1
-        ; r8 already contains pointer to fp_tos
-        sub r8, POINTER_SIZE
-        mov r8, [r8]
-        sub rsp, 32
-        call fgets
-        add rsp, 32
-        test rax, rax
-        jz .no_data
-        mov rcx, rax
-        mov [rel bytes_read], rax
-        sub rsp, 32
-        call strlen
-        add rsp, 32
-        cmp rax, INPUT_BUFFER_SIZE - 1
-        jl .fgets_ok
-        ; must have 511-byte string.
-        mov r9b, [rel input_buffer + INPUT_BUFFER_SIZE - 2]
-        cmp r9b, 10
-        je .fgets_ok
-        cmp r9b, 13 ; Okay. We'll be robust for files opened in binary mode.
-        je .fgets_ok
-        jmp error_input_buffer_overrun
+            .no_data:
+            ; manually pop and erase
+            var_uf file_pointer_stack, fp_tos, POINTER_SIZE, 1, error_fp_stack_underflow; base, tos, width, items, error
+            var_stack_pop r8, fp_tos, POINTER_SIZE
+            mov rcx, r8
+            sub rsp, 32
+            call fclose
+            add rsp, 32
+            ; print ok message if at base
+            lea r8, [rel file_pointer_stack]
+            mov r9, [rel fp_tos]
+            cmp r8, r9
+            jne .not_base
+            lea rcx, [rel okstr]
+            sub rsp, 32
+            call printf
+            add rsp, 32
+            .not_base:
+            mov r8, [rel fp_tos]
+            mov qword [r8], 0
+            jmp .get_input
+            .fgets_ok:
+            mov rcx, [rel fp_tos]
+            mov rcx, [rcx - POINTER_SIZE]
+            sub rsp, 32
+            call feof ; returns 0 if no EOF
+            add rsp, 32
+            cmp rax, 0
+            ;je .final fall through to .final because we got a line and handled cleanup
 
-        .no_data:
-        ; manually pop and erase
-        var_uf file_pointer_stack, fp_tos, POINTER_SIZE, 1, error_fp_stack_underflow; base, tos, width, items, error
-        var_stack_pop r8, fp_tos, POINTER_SIZE
-        mov rcx, r8
-        sub rsp, 32
-        call fclose
-        add rsp, 32
-        ; print ok message if at base
+        .final:
+        mov r8, -1
+        leave_call
+        stack_pushq r8, DATA_TOS_REG
+        ret
+
+;    _message:
+;        sub rsp, 32
+;        lea rcx, [rel message]
+;        call printf
+;        add rsp, 32
+;        _NEXT
+
+    _ok:
         lea r8, [rel file_pointer_stack]
         mov r9, [rel fp_tos]
         cmp r8, r9
-        jne .not_base
+        jne .done
         lea rcx, [rel okstr]
         sub rsp, 32
         call printf
         add rsp, 32
-        .not_base:
-        mov r8, [rel fp_tos]
-        mov qword [r8], 0
-        jmp .get_input
-        .fgets_ok:
+        .done:
+        _NEXT
+
+    _bye: ; TODO: This should be an ordinary exit(0), not a fault.
+        mov rbp, [rel main_rbp]
+        add rbp, 8
+        xor rax, rax
+        leave_call
+        ret
+
+    _ipause:
+    _pause:
+        int3
+        _NEXT
+
+    _abort:
+        lea DATA_TOS_REG, [rel data_stack]
+        lea RTRN_TOS_REG, [rel return_stack]
+        .free_next_handle:
         mov rcx, [rel fp_tos]
-        mov rcx, [rcx - POINTER_SIZE]
+        lea r8, [rel file_pointer_stack]
+        cmp rcx, r8
+        jbe .handles_free
+        ; call fclose on the handle
+        sub rcx, 8
+        mov rcx, [rcx]
         sub rsp, 32
-        call feof ; returns 0 if no EOF
+        call fclose
         add rsp, 32
-        cmp rax, 0
-        ;je .final fall through to .final because we got a line and handled cleanup
+        ; decrement the handle
+        sub qword [rel fp_tos], 8
+        jmp .free_next_handle
+        .handles_free:
 
-    .final:
-    mov r8, -1
-    leave_call
-    stack_pushq r8, DATA_TOS_REG
-    ret
+        lea r8, [rel file_pointer_stack]
+        mov [rel fp_tos], r8
+        mov qword [rel state], 0
+        ; the safe check to back out of the compiling state is to see if the top word is smudged
+        mov r8, [rel latest]
+        mov r8b, byte [r8 + WORD_OFFSET]
+        test r8b, SMUDGE                   ; Test the length byte for SMUDGE
+        jz .clean_latest                   ; If not smudged, we weren't compiling
+        mov r8, [rel latest]               ; Put the address of the most recent word into r8
+        mov qword [rel here], r8           ; Ensure that compilation will start at the first empty slot
+        mov r8, [r8]                       ; Follow latest->previous
+        mov qword [rel latest], r8         ; Update latest
+        .clean_latest:
+        mov rcx, okstr
+        sub rsp, 32
+        call printf
+        add rsp, 32
+        jmp main.start
 
-_message:
-    sub rsp, 32
-    lea rcx, [rel message]
-    call printf
-    add rsp, 32
-    _NEXT
+    ; ********************** file I/O ************************** ;
 
-_ok:
-    lea r8, [rel file_pointer_stack]
-    mov r9, [rel fp_tos]
-    cmp r8, r9
-    jne .done
-    lea rcx, [rel okstr]
-    sub rsp, 32
-    call printf
-    add rsp, 32
-    .done:
-    _NEXT
+    ; ( path mode -- file* )
+    _fopen:
+        ; FILE *
+        ; const char * path
+        ; const char * mode
+        ds_underflow 2
+        ; c_reg_stash
+        stack_popq rdx, DATA_TOS_REG
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fopen
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-_bye: ; TODO: This should be an ordinary exit(0), not a fault.
-    mov rbp, [rel main_rbp]
-    add rbp, 8
-    xor rax, rax
-    leave_call
-    ret
+    ; ( ... fpointer -- flag ) close a file: fclose
+    _fclose:
+        ds_underflow 1
+        ; c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fclose
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-_ipause:
-_pause:
-    int3
-    _NEXT
+    ; ( ... pbuffer size count fpointer -- count ) read count values with specified size into pbuffer from fpointer,
+    ;                                             puts number of items read onto data_stack: fread
+    ; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
+    _fread:
+        ds_underflow 4
+        ; c_reg_stash
+        stack_popq r9, DATA_TOS_REG
+        stack_popq r8, DATA_TOS_REG
+        stack_popq rdx, DATA_TOS_REG
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fread
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-_abort:
-    lea DATA_TOS_REG, [rel data_stack]
-    lea RTRN_TOS_REG, [rel return_stack]
-    .free_next_handle:
-    mov rcx, [rel fp_tos]
-    lea r8, [rel file_pointer_stack]
-    cmp rcx, r8
-    jbe .handles_free
-    ; call fclose on the handle
-    sub rcx, 8
-    mov rcx, [rcx]
-    sub rsp, 32
-    call fclose
-    add rsp, 32
-    ; decrement the handle
-    sub qword [rel fp_tos], 8
-    jmp .free_next_handle
-    .handles_free:
+    ; ( ... pbuffer size count fpointer -- count ) write count values with specified size from pbuffer into fpointer,
+    ;                                             puts number of items written onto data_stack: fread
+    ; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
+    _fwrite:
+        ds_underflow 4
+        ; c_reg_stash
+        stack_popq r9, DATA_TOS_REG
+        stack_popq r8, DATA_TOS_REG
+        stack_popq rdx, DATA_TOS_REG
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fwrite
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-    lea r8, [rel file_pointer_stack]
-    mov [rel fp_tos], r8
-    mov qword [rel state], 0
-    ; the safe check to back out of the compiling state is to see if the top word is smudged
-    mov r8, [rel latest]
-    mov r8b, byte [r8 + WORD_OFFSET]
-    test r8b, SMUDGE                   ; Test the length byte for SMUDGE
-    jz .clean_latest                   ; If not smudged, we weren't compiling
-    mov r8, [rel latest]               ; Put the address of the most recent word into r8
-    mov qword [rel here], r8           ; Ensure that compilation will start at the first empty slot
-    mov r8, [r8]                       ; Follow latest->previous
-    mov qword [rel latest], r8         ; Update latest
-    .clean_latest:
-    mov rcx, okstr
-    sub rsp, 32
-    call printf
-    add rsp, 32
-    jmp main.start
+    ; ( ... cpointer fpointer -- size ) writes the null-terminated string at cpointer into fpointer, returns the number
+    ;                                   of bytes written: fputs
+    _fputs:
+        ds_underflow 4
+        ; c_reg_stash
+        stack_popq rdx, DATA_TOS_REG
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fputs
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ********************** file I/O ************************** ;
+    ; ( ... fpointer offset whence -- success ) change the read/write position in fpointer by offset relative to
+    ;                                           whence code {SEEK_SET|0: begginning SEEK_CUR|1: current position
+    ;                                           SEEK_END|2: end of file, put the success(0) or failure(nz) on the
+    ;                                           data_stack: fseek
 
-; ( path mode -- file* )
-_fopen:
-    ; FILE *
-    ; const char * path
-    ; const char * mode
-    ds_underflow 2
-    ; c_reg_stash
-    stack_popq rdx, DATA_TOS_REG
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fopen
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    ; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
+    _fseek:
+        ds_underflow 3
+        ; c_reg_stash
+        stack_popq r8, DATA_TOS_REG
+        stack_popq rdx, DATA_TOS_REG
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fseek
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ( ... fpointer -- flag ) close a file: fclose
-_fclose:
-    ds_underflow 1
-    ; c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fclose
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    ; ( ... fpointer -- offset ) find the current read/write location in fpointer: ftell
+    _ftell:
+        ds_underflow 1
+        ; c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call ftell
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ( ... pbuffer size count fpointer -- count ) read count values with specified size into pbuffer from fpointer,
-;                                             puts number of items read onto data_stack: fread
-; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
-_fread:
-    ds_underflow 4
-    ; c_reg_stash
-    stack_popq r9, DATA_TOS_REG
-    stack_popq r8, DATA_TOS_REG
-    stack_popq rdx, DATA_TOS_REG
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fread
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    _rewind:
+        ds_underflow 1
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call rewind
+        add rsp, 32
+        _NEXT
+    ; ( ... fpointer -- eof) pushes 0 to data stack if read past EOF, otherwise pushes nonzero: feof
+    _feof:
+        ds_underflow 1
+        ; c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call fseek
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ( ... pbuffer size count fpointer -- count ) write count values with specified size from pbuffer into fpointer,
-;                                             puts number of items written onto data_stack: fread
-; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
-_fwrite:
-    ds_underflow 4
-    ; c_reg_stash
-    stack_popq r9, DATA_TOS_REG
-    stack_popq r8, DATA_TOS_REG
-    stack_popq rdx, DATA_TOS_REG
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fwrite
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    ; ( ... fpointer -- err ) pushes nonzero onto the data stack if any I/O error has occurred, otherwise pushes 0: ferror
+    _ferror:
+        ds_underflow 1
+        ; c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call ferror
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ( ... cpointer fpointer -- size ) writes the null-terminated string at cpointer into fpointer, returns the number
-;                                   of bytes written: fputs
-_fputs:
-    ds_underflow 4
-    ; c_reg_stash
-    stack_popq rdx, DATA_TOS_REG
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fputs
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    ; ( ... fpointer -- ... ) clears errors and eof on fpointer: clearerr
+    _clearerr:
+        ds_underflow 1
+        ; c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call clearerr
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG
+        ; c_reg_restore
+        _NEXT
 
-; ( ... fpointer offset whence -- success ) change the read/write position in fpointer by offset relative to
-;                                           whence code {SEEK_SET|0: begginning SEEK_CUR|1: current position
-;                                           SEEK_END|2: end of file, put the success(0) or failure(nz) on the
-;                                           data_stack: fseek
+    _fps:
+        ds_overflow 1
+        lea r8, [rel file_pointer_stack]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
 
-; NOTE: sizes and counts are 32-bit values, so you need to sext32 or uext32 them properly before calling
-_fseek:
-    ds_underflow 3
-    ; c_reg_stash
-    stack_popq r8, DATA_TOS_REG
-    stack_popq rdx, DATA_TOS_REG
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fseek
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    _fp_tos:
+        ds_overflow 1
+        lea r8, [rel fp_tos]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
 
-; ( ... fpointer -- offset ) find the current read/write location in fpointer: ftell
-_ftell:
-    ds_underflow 1
-    ; c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call ftell
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    _fps_size:
+        ds_overflow 1
+        mov r8, FILE_POINTER_STACK_SIZE * POINTER_SIZE
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
 
-_rewind:
-    ds_underflow 1
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call rewind
-    add rsp, 32
-    _NEXT
-; ( ... fpointer -- eof) pushes 0 to data stack if read past EOF, otherwise pushes nonzero: feof
-_feof:
-    ds_underflow 1
-    ; c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call fseek
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    ; ***************************** heap management **************************** ;
 
-; ( ... fpointer -- err ) pushes nonzero onto the data stack if any I/O error has occurred, otherwise pushes 0: ferror
-_ferror:
-    ds_underflow 1
-    ; c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call ferror
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    _malloc:
+        ds_underflow 1
+        c_reg_stash
+        stack_popq rcx, DATA_TOS_REG
+        sub rsp, 32
+        call malloc
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG ; ptr
+        c_reg_restore
+        _NEXT
 
-; ( ... fpointer -- ... ) clears errors and eof on fpointer: clearerr
-_clearerr:
-    ds_underflow 1
-    ; c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call clearerr
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG
-    ; c_reg_restore
-    _NEXT
+    _calloc:
+        ds_underflow 2
+        c_reg_stash
+        stack_popq rdx, DATA_TOS_REG ; size
+        stack_popq rcx, DATA_TOS_REG ; num
+        sub rsp, 32
+        call calloc
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG ;ptr
+        c_reg_restore
+        _NEXT
 
-_fps:
-    ds_overflow 1
-    lea r8, [rel file_pointer_stack]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
+    _realloc:
+        ds_underflow 2
+        c_reg_stash
+        stack_popq rdx, DATA_TOS_REG ; size
+        stack_popq rcx, DATA_TOS_REG ; ptr
+        sub rsp, 32
+        call realloc
+        add rsp, 32
+        stack_pushq rax, DATA_TOS_REG ; ptr
+        c_reg_restore
+        _NEXT
 
-_fp_tos:
-    ds_overflow 1
-    lea r8, [rel fp_tos]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
+    _free:
+        ds_underflow 1
+        c_reg_stash
+        stack_popq rcx, DATA_TOS_REG ; ptr
+        sub rsp, 32
+        call free
+        add rsp, 32
+        c_reg_restore
+        _NEXT
 
-_fps_size:
-    ds_overflow 1
-    mov r8, FILE_POINTER_STACK_SIZE * POINTER_SIZE
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
+    ; *************************** ffi ************************ ;
 
-; ***************************** heap management **************************** ;
+    ; TODO: Finish removing this
+    _vms:
+        ds_overflow 1
+        lea r8, [rel frame_data]
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
 
-_malloc:
-    ds_underflow 1
-    c_reg_stash
-    stack_popq rcx, DATA_TOS_REG
-    sub rsp, 32
-    call malloc
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG ; ptr
-    c_reg_restore
-    _NEXT
-
-_calloc:
-    ds_underflow 2
-    c_reg_stash
-    stack_popq rdx, DATA_TOS_REG ; size
-    stack_popq rcx, DATA_TOS_REG ; num
-    sub rsp, 32
-    call calloc
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG ;ptr
-    c_reg_restore
-    _NEXT
-
-_realloc:
-    ds_underflow 2
-    c_reg_stash
-    stack_popq rdx, DATA_TOS_REG ; size
-    stack_popq rcx, DATA_TOS_REG ; ptr
-    sub rsp, 32
-    call realloc
-    add rsp, 32
-    stack_pushq rax, DATA_TOS_REG ; ptr
-    c_reg_restore
-    _NEXT
-
-_free:
-    ds_underflow 1
-    c_reg_stash
-    stack_popq rcx, DATA_TOS_REG ; ptr
-    sub rsp, 32
-    call free
-    add rsp, 32
-    c_reg_restore
-    _NEXT
-
-; *************************** ffi ************************ ;
-
-; TODO: Finish removing this
-_vms:
-    ds_overflow 1
-    lea r8, [rel frame_data]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_sarg_base:
-    ds_overflow 1
-    mov r8, rsp
-    add r8, CELL_SIZE
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
+    _sarg_base:
+        ds_overflow 1
+        mov r8, rsp
+        add r8, CELL_SIZE
+        stack_pushq r8, DATA_TOS_REG
+        _NEXT
+%endif

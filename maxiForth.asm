@@ -1,36 +1,14 @@
+%include "defines.ninc"
 %include "macros.ninc"
+%include "errors.ninc"
 %include "primitives.ninc"
-; %include "callbacks.ninc"
 
 section .rodata
 
 section .data
-    echo_fmt                       db "I found: %s", 10, 0
-    test_str                       db 10, "Ran this from the dictionary!", 10, 0
-    not_found_msg                  db 10, "Word does not exist in dictionary.", 10, 0
-    quit_msg                       db 10, "I'm the quit label!", 10, 0
-    goof_msg                       db 10, "In test and done goofed!", 10, 0
-    error_return_overflow_msg      db "Return stack overflow.", 10, 0
-    error_return_underflow_msg     db "Return stack underflow.", 10, 0
-    error_data_underflow_msg       db "Data stack underflow.", 10, 0
-    error_data_overflow_msg        db "Data stack overflow.", 10, 0
-    error_bad_numeric_literal_msg  db "No word found, and invalid literal for any base.", 10, 0
-    error_bad_base_msg             db "Bad base. This error should not occur.", 10, 0
-    error_input_buffer_overrun_msg db "Last character of input buffer was not white space.", 10, 0
-    error_ib_overrun_hard_msg      db "Hard overrun of input buffer. Interpreter corrupted. Exit and restart.", 10, 0
-    error_ib_underrun_hard_msg     db "Hard underrun of input buffer. Interpreter corrupted. Exit and restart.", 10, 0
-    error_init_fail_filename_msg   db "Failed to get init.forth filename.", 10, 0
-    error_init_bad_filename_msg    db "init.forth path malformed.", 10, 0
-    error_init_long_filename_msg   db "init.forth path too long.", 10, 0
-    error_init_file_no_exist_msg   db "Could not open init.forth.", 10, 0
-    error_fp_stack_overflow_msg    db "File pointer stack overflow: Too many nested includes.", 10, 0
-    error_fp_stack_underflow_msg   db "File pointer stack underflow: Too many pops.", 10, 0
-    error_malloc_during_init_msg   db "Could not malloc memory for temporary init path string.", 10, 0
-    qstr                           db " ?", 10, 0
-    okstr                          db " ok", 10, 0
     init_forth_str                 db "init\init.forth", 0
     file_read_str                  db "rb", 0
-    message                        db 10, "It worked!", 10, 0
+    ; message                        db 10, "It worked!", 10, 0
     splash:                        db "Welcome to maxiForth", 10
                                    db "An exploratory example Forth.", 10
                                    db "Copyright 2026, Michael K Norman", 0
@@ -98,7 +76,7 @@ section .data
     times 27 db 0
     ; BEGIN QUIT LOOP BODY
     quit_body:
-    dq cfa_docol                 ; ( -- )
+    dq cfa_docol                 ; ( -- ) TODO: Figure out if this is correct
     dq 0                         ; reserved for does>
     dq cfa_rp0                   ; ( -- rp_base )
     dq cfa_rp_store              ; ( rp_base -- <return stack cleared> )
@@ -309,8 +287,7 @@ section .data
     regular_entry _wb_to_pad, "pad", _pad
     regular_entry _pad, "type", _type
     regular_entry _type, "bye", _bye
-    regular_entry _bye, "msg", _message
-    regular_entry _message, "ctype", _ctype
+    regular_entry _bye, "ctype", _ctype
     regular_entry _ctype, "dovar", _dovar
     masked_dict_entry _dovar, "ipause", _ipause, IMMEDIATE
     regular_entry  _ipause, "pause", _pause
@@ -826,20 +803,3 @@ throw:
     lea IP_REG, [rel label_quit + CFA_OFFSET + 2*POINTER_SIZE] ; explicitly skip docol
     mov rbp, [rel main_rbp]
     _NEXT
-
-error_target error_return_overflow, error_return_overflow_msg
-error_target error_return_underflow, error_return_underflow_msg
-error_target error_data_underflow, error_data_underflow_msg
-error_target error_data_overflow, error_data_overflow_msg
-error_target error_bad_numeric_literal, error_bad_numeric_literal_msg
-error_target error_bad_base, error_bad_base_msg
-error_target error_input_buffer_overrun, error_input_buffer_overrun_msg
-error_target error_ib_overrun_hard, error_ib_overrun_hard_msg
-error_target error_ib_underrun_hard, error_ib_underrun_hard_msg
-error_target error_init_fail_filename, error_init_fail_filename_msg
-error_target error_init_bad_filename,  error_init_bad_filename_msg
-error_target error_init_long_filename, error_init_long_filename_msg
-error_target error_init_file_no_exist, error_init_file_no_exist_msg
-error_target error_fp_stack_overflow, error_fp_stack_overflow_msg
-error_target error_fp_stack_underflow, error_fp_stack_underflow_msg
-error_target error_malloc_during_init, error_malloc_during_init_msg

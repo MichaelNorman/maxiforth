@@ -1,0 +1,42 @@
+%ifndef ERRORS
+    %define ERRORS
+    %include "macros.ninc"
+    section .data
+
+    error_return_overflow_msg      db "Return stack overflow.", 10, 0
+    error_return_underflow_msg     db "Return stack underflow.", 10, 0
+    error_data_underflow_msg       db "Data stack underflow.", 10, 0
+    error_data_overflow_msg        db "Data stack overflow.", 10, 0
+    error_bad_numeric_literal_msg  db "No word found, and invalid literal for any base.", 10, 0
+    error_bad_base_msg             db "Bad base. This error should not occur.", 10, 0
+    error_input_buffer_overrun_msg db "Last character of input buffer was not white space.", 10, 0
+    error_ib_overrun_hard_msg      db "Hard overrun of input buffer. Interpreter corrupted. Exit and restart.", 10, 0
+    error_ib_underrun_hard_msg     db "Hard underrun of input buffer. Interpreter corrupted. Exit and restart.", 10, 0
+    error_init_fail_filename_msg   db "Failed to get init.forth filename.", 10, 0
+    error_init_bad_filename_msg    db "init.forth path malformed.", 10, 0
+    error_init_long_filename_msg   db "init.forth path too long.", 10, 0
+    error_init_file_no_exist_msg   db "Could not open init.forth.", 10, 0
+    error_fp_stack_overflow_msg    db "File pointer stack overflow: Too many nested includes.", 10, 0
+    error_fp_stack_underflow_msg   db "File pointer stack underflow: Too many pops.", 10, 0
+    error_malloc_during_init_msg   db "Could not malloc memory for temporary init path string.", 10, 0
+
+    section .text
+    error_target error_return_overflow, error_return_overflow_msg
+    error_target error_return_underflow, error_return_underflow_msg
+    error_target error_data_underflow, error_data_underflow_msg
+    error_target error_data_overflow, error_data_overflow_msg
+    error_target error_bad_numeric_literal, error_bad_numeric_literal_msg
+    error_target error_bad_base, error_bad_base_msg
+    error_target error_input_buffer_overrun, error_input_buffer_overrun_msg
+    error_target error_ib_overrun_hard, error_ib_overrun_hard_msg
+    error_target error_ib_underrun_hard, error_ib_underrun_hard_msg
+    error_target error_init_fail_filename, error_init_fail_filename_msg
+    error_target error_init_bad_filename,  error_init_bad_filename_msg
+    error_target error_init_long_filename, error_init_long_filename_msg
+    error_target error_init_file_no_exist, error_init_file_no_exist_msg
+    error_target error_fp_stack_overflow, error_fp_stack_overflow_msg
+    error_target error_fp_stack_underflow, error_fp_stack_underflow_msg
+    error_target error_malloc_during_init, error_malloc_during_init_msg
+
+%endif
+
