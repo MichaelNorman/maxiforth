@@ -940,9 +940,9 @@
         .done:
         _NEXT
 
-    _bye: ; TODO: This should be an ordinary exit(0), not a fault.
+    _bye:
         mov rbp, [rel main_rbp]
-        add rbp, 8
+        add rbp, 24
         xor rax, rax
         leave_call
         ret
@@ -1208,13 +1208,6 @@
         _NEXT
 
     ; *************************** ffi ************************ ;
-
-    ; TODO: Finish removing this
-    _vms:
-        ds_overflow 1
-        lea r8, [rel frame_data]
-        stack_pushq r8, DATA_TOS_REG
-        _NEXT
 
     _sarg_base:
         ds_overflow 1

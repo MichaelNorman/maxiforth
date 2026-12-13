@@ -45,8 +45,8 @@
             lea rdx, [rel data_stack + DATA_STACK_SIZE * POINTER_SIZE]
             cmp rcx, rdx
             jb %%ok
-            jmp error_data_overflow
-            ; doesn't return, so no need to add 32 bytes back
+            lea rax, [rel error_data_overflow]
+            jmp rax
             %%ok:
         %endif
     %endmacro
@@ -54,7 +54,7 @@
     %macro ds_underflow 1
         %ifdef BOUNDS_CHECK
             lea rcx, [DATA_TOS_REG - POINTER_SIZE * %1]
-            lea rdx, [rel data_stack]
+            mov rdx, [rsp + 8] ; rsp + 8 contains the stored value of rp@
             cmp rdx, rcx
             jbe %%ok
             lea rax, [rel error_data_underflow]
@@ -70,8 +70,8 @@
             lea rdx, [rel return_stack + RETURN_STACK_SIZE * POINTER_SIZE]
             cmp rcx, rdx
             jb %%ok
-            jmp error_return_overflow
-            ; doesn't return, so no need to add 32 bytes back
+            lea rax, [rel error_return_overflow]
+            jmp rax
             %%ok:
         %endif
     %endmacro
@@ -79,10 +79,11 @@
     %macro rs_underflow 1
         %ifdef BOUNDS_CHECK
             lea rcx, [RTRN_TOS_REG - POINTER_SIZE * %1]
-            lea rdx, [rel return_stack]
+            mov rdx, [rsp + 16] ; rsp + 16 contains the stored value of rp@
             cmp rdx, rcx
             jbe %%ok
-            jmp error_return_underflow
+            lea rax, [rel error_return_underflow]
+            jmp rax
             %%ok:
         %endif
     %endmacro

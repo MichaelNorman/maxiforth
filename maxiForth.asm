@@ -299,8 +299,7 @@ section .data
     regular_entry _movrsp, "bindrargs", _bindrargs
     regular_entry _bindrargs, "rsp", _rsp
     regular_entry _rsp, "bindret", _bindret
-    regular_entry _bindret, "vms", _vms
-    regular_entry _vms, "sarg-base", _sarg_base
+    regular_entry _bindret, "sarg-base", _sarg_base
     regular_entry _sarg_base, "do_call", _do_call
     initial_latest:
     regular_entry _do_call, "wbuf", push_wbuf
@@ -333,11 +332,6 @@ section .bss
     negative              resb 1
     digit_buffer          resb 31
     number_buffer         resb 33
-    frame_data:
-    rtrn_tos              resq 1 ; RTRN_TOS_REG, DATA_TOS_REG
-    data_tos              resq 1
-    ; frm_throw             resq 1
-
 
 section .text
     global main
@@ -373,23 +367,30 @@ section .text
 
 main:
     enter_call
-    lea r8, [rel throw]
-    push r8
+    lea r10, [rel return_stack]
+    push r10
+
+    lea r10, [rel data_stack]
+    push r10
+
+    lea r10, [rel throw]
+    push r10
+
     mov rbp, rsp
     lea DATA_TOS_REG, [rel data_stack]
     lea RTRN_TOS_REG, [rel return_stack]
-    lea r8, [rel file_pointer_stack]
-    mov [rel fp_tos], r8
+    lea r10, [rel file_pointer_stack]
+    mov [rel fp_tos], r10
     mov [rel main_rbp], rbp
 
     ; start out not in a callback
     mov qword [rel bytes_read], 0
 
     ; set up our initial state
-    xor rax, rax
-    mov rcx, 2
-    lea rdi, [rel frame_data]
-    rep stosq
+    ;xor rax, rax
+    ;mov rcx, 2
+    ;lea rdi, [rel frame_data]
+    ;rep stosq
 
     lea rax, [rel initial_latest]
     mov [rel latest], rax
