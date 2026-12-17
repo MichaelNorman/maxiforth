@@ -2,7 +2,7 @@
     %define DEFINES
     %define IP_REG                    r15
     %define W_REG                     r14
-    %define RTRN_TOS_REG            r13
+    %define RTRN_TOS_REG              r13
     %define DATA_TOS_REG              r12
 
     %define POINTER_SIZE                8

@@ -1,25 +1,30 @@
-%include "../defines.ninc"
-%include "../macros.ninc"
 bits 64
+%include "defines.ninc"
+%include "macros.ninc"
+
+FFAE equ 7
 default rel
-section .text
 
 section .data start=0
 frame_data:
-data_tos:                 dq 0 ; filled by Forth word that calls into Windows
-rtrn_tos:                 dq 0 ; filled by Forth word that calls into Windows
-ptr_printf:               dq 0 ; Must be filled by Forth to enable printing of error messages
-wp_thread:                dq 0, cfa_cb_ret
-cb_thread_template:       dq 0, cfa_cb_ret
-cfa_cb_ret:               dq _cb_ret
+rtrn_tos:                 dq 0xefbeadde ; filled by Forth word that calls into Windows
+data_tos:                 dq 0xefbeadde ; filled by Forth word that calls into Windows
+ptr_printf:               dq 0xbebafeca ; Filled by Forth at Windows load time
+ptr_fflush:               dq 0xbebafeca ; Filled by Forth at Windows load time
 
+section .text ;follows=.data align=16
 
-section .text follows=.data align=16
-
-handler_template:
-    mov rax, rsp      ; Stash the pointer to the bottom of any stack arguments we might have.
-    mov r10, qword 0  ; This is where the handler word's XT goes.
-    jmp cb_handler
+; The thunk template must be copied to a new location and patched (in either order).
+; The copied+patched value becomes the callback to register.
+thunk_template:
+    enter_call
+    lea r10, [rel .cb_thread]
+    jmp [rel .target]
+.target:
+    dq 0            ; patched by Forth with absolute address of cb_handler at Windows load time
+.cb_thread:
+    dq 0            ; patched with XT of handler at thunk copy-bless time
+    dq 0            ; patched by Forth with address of cb_ret at Windows load time
 
 cb_handler:
 ; enter_call. It leaves rcx, rdx, r8, and r9 untouched.
@@ -28,71 +33,71 @@ cb_handler:
 ; Store 1 in in_callback.
 ; Point IP_REG at thread cell 0.
 ; _NEXT.
-    enter_call
+    ; Stash the pointer to the bottom of any stack arguments we might have.
+    push qword 112
     mov r11, [frame_data]
     mov RTRN_TOS_REG, [r11]
+    push RTRN_TOS_REG   ; minimum value for underflow checks, exact value for return check
     mov DATA_TOS_REG, [r11 + 8]
-    add rax, 8          ; move to address of first argument
-    push qword 0        ; rsp>|<NULL>
-    push rax            ; rsp>|<*sargs><NULL>
+    push DATA_TOS_REG   ; minimum value for underflow checks, exact value for return check
     lea rax, [cb_throw]
-    push rax            ; rsp>|<*cb_throw><*sargs><NULL>
+    push rax  ; rsp>|<*cb_throw><data_tos><rtrn_tos><*sargs><NULL?><state...><pushed_rbp><sargs...>
     xor rax, rax
     ; set IP_REG and _NEXT
     mov IP_REG, r10
     _NEXT
 
-_cb_ret:
+cb_ret:
     ds_underflow 1
     stack_popq rax, DATA_TOS_REG
     leave_call
     ret
 
-; private word for callback return
-
 cb_throw: ; Don't reset the Forth runtime because rtrn_stack must correspond with machine stack frame info
     sub rsp, 32
     call [rel ptr_printf]
+    call [rel ptr_fflush]
     add rsp, 32
-    mov rax, 0 ; A default "failure" value.
-    leave_call
-    ret
+    mov rax, FFAE
+    int 0x29
 
 ; words for pushing the addresses of WndProc and cb_thread
 
-_wp_thunk_addr:
-    ds_overflow 1
-    lea r8, [rel wp_thunk]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
+; _wp_thunk_addr:
+;     ds_overflow 1
+;     lea r8, [rel wp_thunk]
+;     stack_pushq r8, DATA_TOS_REG
+;     _NEXT
+; 
+; wp_thunk:
+;     mov rax, rsp
+;     lea r10, [rel _wp_thunk_addr]
+;     jmp WndProc
+; 
+; _cb_thread:
+;     ds_overflow 1
+;     lea r8, [rel cb_thread]
+;     stack_pushq r8, DATA_TOS_REG
+;     _NEXT
+; 
+; _test_thunk_addr:
+;     ds_overflow 1
+;     lea r8, [rel test_thunk]
+;     stack_pushq r8, DATA_TOS_REG
+;     _NEXT
+; 
+; test_thunk:
+;     mov rax, rsp
+;     lea r10, [rel cb_testthread]
+;     jmp WndProc
+; 
+; WndProc:
+;     mov rax, rsp
+;     mov r10, qword wp_thread
+;     jmp cb_handler
+;
 
-wp_thunk:
-    mov rax, rsp
-    lea r10, [rel _wp_thunk_addr]
-    jmp WndProc
-
-_cb_thread:
-    ds_overflow 1
-    lea r8, [rel cb_thread]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-_test_thunk_addr:
-    ds_overflow 1
-    lea r8, [rel test_thunk]
-    stack_pushq r8, DATA_TOS_REG
-    _NEXT
-
-test_thunk:
-    mov rax, rsp
-    lea r10, [rel cb_testthread]
-    jmp WndProc
-
-WndProc:
-    mov rax, rsp
-    mov r10, qword wp_thread
-    jmp cb_handler
-
+%include "errors.ninc"
 ; ************************ Museum ***************************** ;
 
 ; section .data

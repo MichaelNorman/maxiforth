@@ -20,7 +20,7 @@
     error_fp_stack_underflow_msg   db "File pointer stack underflow: Too many pops.", 10, 0
     error_malloc_during_init_msg   db "Could not malloc memory for temporary init path string.", 10, 0
 
-    section .text
+    section .text follows=.data align=16
     error_target error_return_overflow, error_return_overflow_msg
     error_target error_return_underflow, error_return_underflow_msg
     error_target error_data_underflow, error_data_underflow_msg

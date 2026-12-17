@@ -326,10 +326,16 @@ var last-stubs-file
 var lp-printf
 h" printf" const nm-printf
 h" msvcrt.dll" const nm-msvcrt
-nm-msvcrt cstr lla
-nm-printf cstr gpa lp-printf !
-
+nm-msvcrt cstr lla const hndl-msvcrt \ TODO: We assume this succeeds
+hndl-msvcrt nm-printf cstr gpa lp-printf ! \ TODO: We assume this succeeds
+nm-printf type
+\ ditto for fflush so that fatal errors get flushed from the correct stream
+var lp-fflush
+h" fflush" const nm-fflush
+hndl-msvcrt nm-fflush cstr gpa lp-fflush !
+nm-fflush type
 var dummy
+
 \ ( -- [true|false] )
 : load-winstubs
     winstubs-loaded @
@@ -373,14 +379,7 @@ var dummy
     last-stubs-file @   \ fpointer
     fread               \ -- count )
     lp-printf @ cb-mem @ 2 cells + !
+    lp-fflush @ cb-mem @ 3 cells + !
     cb-mem @ + va-here !
 ;
-
-\ I need to decide on a memory layout for winstubs.asm
-\ Some of that layout could be decided in Forth. For example,
-\ I could write vms into the start of the dynamically allocated
-\ memory from here. In that case, it's possible I want to tell
-\ the assembler to move .data to the start of the built object.
-\ If I did this, then then the rest of the address table, if I
-\ wanted one, would start right after it.
 

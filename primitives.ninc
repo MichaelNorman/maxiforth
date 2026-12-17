@@ -315,7 +315,7 @@
         ds_overflow 1
         ; mov rcx, 41 ;
         mov rcx, 40 ; [length(8)][chars(31)][0(1)]
-        mov rax, 0
+        xor rax, rax
         lea rdi, [rel pad]
         rep stosb
 
@@ -754,7 +754,7 @@
         ; clear the input buffer
         lea rdi, [rel input_buffer]
         mov rcx, INPUT_BUFFER_SIZE
-        mov rax, 0
+        xor rax, rax
         rep stosb
         ; set >in to 0
         mov qword [rel input_pos], 0

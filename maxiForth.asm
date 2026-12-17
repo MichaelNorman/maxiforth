@@ -76,7 +76,7 @@ section .data
     times 27 db 0
     ; BEGIN QUIT LOOP BODY
     quit_body:
-    dq cfa_docol                 ; ( -- ) TODO: Figure out if this is correct
+    dq _docol                    ; ( -- )
     dq 0                         ; reserved for does>
     dq cfa_rp0                   ; ( -- rp_base )
     dq cfa_rp_store              ; ( rp_base -- <return stack cleared> )
@@ -727,7 +727,7 @@ hex_convert:
         inc r8
     jmp .loop
     .error_result:
-    mov rax, 0
+    xor rax, rax
     ret
     .success_result:
     mov rax, -1
@@ -755,7 +755,7 @@ dec_convert:
         inc r8
     jmp .loop
     .error_result:
-    mov rax, 0
+    xor rax, rax
     ret
     .success_result:
     mov rax, -1
@@ -783,7 +783,7 @@ oct_convert:
         inc r8
     jmp .loop
     .error_result:
-    mov rax, 0
+    xor rax, rax
     ret
     .success_result:
     mov rax, -1
