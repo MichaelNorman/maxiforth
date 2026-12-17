@@ -7,10 +7,10 @@ default rel
 
 section .data start=0
 frame_data:
-rtrn_tos:                 dq 0xefbeadde ; filled by Forth word that calls into Windows
-data_tos:                 dq 0xefbeadde ; filled by Forth word that calls into Windows
-ptr_printf:               dq 0xbebafeca ; Filled by Forth at Windows load time
-ptr_fflush:               dq 0xbebafeca ; Filled by Forth at Windows load time
+rtrn_tos:                 dq 0xefbeadde ; patched by Forth word that calls into Windows
+data_tos:                 dq 0xefbeadde ; patched by Forth word that calls into Windows
+ptr_printf:               dq 0xbebafeca ; patched by Forth at Windows load time
+ptr_fflush:               dq 0xbebafeca ; patched by Forth at Windows load time
 
 section .text ;follows=.data align=16
 
@@ -23,7 +23,7 @@ thunk_template:
 .target:
     dq 0            ; patched by Forth with absolute address of cb_handler at Windows load time
 .cb_thread:
-    dq 0            ; patched with XT of handler at thunk copy-bless time
+    dq 0            ; patched by Forth with XT of handler at thunk copy-bless time
     dq 0            ; patched by Forth with address of cb_ret at Windows load time
 
 cb_handler:

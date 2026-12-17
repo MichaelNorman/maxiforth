@@ -328,12 +328,10 @@ h" printf" const nm-printf
 h" msvcrt.dll" const nm-msvcrt
 nm-msvcrt cstr lla const hndl-msvcrt \ TODO: We assume this succeeds
 hndl-msvcrt nm-printf cstr gpa lp-printf ! \ TODO: We assume this succeeds
-nm-printf type
 \ ditto for fflush so that fatal errors get flushed from the correct stream
 var lp-fflush
 h" fflush" const nm-fflush
 hndl-msvcrt nm-fflush cstr gpa lp-fflush !
-nm-fflush type
 var dummy
 
 \ ( -- [true|false] )
