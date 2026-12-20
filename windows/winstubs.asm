@@ -4,27 +4,33 @@ bits 64
 
 FFAE equ 7
 default rel
-
 section .data start=0
 frame_data:
-rtrn_tos:                 dq 0xefbeadde ; patched by Forth word that calls into Windows
-data_tos:                 dq 0xefbeadde ; patched by Forth word that calls into Windows
-ptr_printf:               dq 0xbebafeca ; patched by Forth at Windows load time
-ptr_fflush:               dq 0xbebafeca ; patched by Forth at Windows load time
+rtrn_tos:                  dq 0 ; patched by Forth word that calls into Windows
+data_tos:                  dq 0 ; patched by Forth word that calls into Windows
+ptr_printf:                dq 0 ; patched by Forth at Windows load time
+ptr_fflush:                dq 0 ; patched by Forth at Windows load time
+slot_cb_handler:           dq thunk_template.cb_handler
+slot_xt_cb_ret:            dq thunk_template.xt_cb_ret
+loc_cb_throw:              dq cb_throw ; patched by Forth with base addr at Windows load time
+; used to get abs address at callback registration time
+slot_xt_handler_thunk_rel: dq thunk_template.cb_thread - thunk_template
+thunk_size:                dq thunk_template.end - thunk_template
 
-section .text ;follows=.data align=16
 
 ; The thunk template must be copied to a new location and patched (in either order).
 ; The copied+patched value becomes the callback to register.
 thunk_template:
     enter_call
     lea r10, [rel .cb_thread]
-    jmp [rel .target]
-.target:
-    dq 0            ; patched by Forth with absolute address of cb_handler at Windows load time
+    jmp [rel .cb_handler]
+.cb_handler:
+    dq cb_handler ; patched by Forth with base address at Windows load time
 .cb_thread:
-    dq 0            ; patched by Forth with XT of handler at thunk copy-bless time
-    dq 0            ; patched by Forth with address of cb_ret at Windows load time
+    dq 0xefbeadde ; patched by Forth with XT of handler at thunk registration (copy-bless step) time
+.xt_cb_ret:
+    dq cb_ret     ; patched by Forth with base address at Windows load time
+.end:
 
 cb_handler:
 ; enter_call. It leaves rcx, rdx, r8, and r9 untouched.
@@ -97,6 +103,7 @@ cb_throw: ; Don't reset the Forth runtime because rtrn_stack must correspond wit
 ;     jmp cb_handler
 ;
 
+section .text follows=.data align=16
 %include "errors.ninc"
 ; ************************ Museum ***************************** ;
 

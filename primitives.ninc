@@ -203,7 +203,7 @@
 
     _get_rp:
         ds_overflow 1
-        stack_pushq DATA_TOS_REG, RTRN_TOS_REG
+        stack_pushq RTRN_TOS_REG, DATA_TOS_REG
         _NEXT
 
     ; ********************* state variables ********************* ;
@@ -292,6 +292,8 @@
 
     _cmove_desc:
         ds_underflow 3
+        push rdi
+        push rsi
         stack_popq rcx, DATA_TOS_REG ; count
         stack_popq rdi, DATA_TOS_REG ; dest
         lea rdi, [rdi + rcx - 1]
@@ -300,15 +302,21 @@
         std
         rep movsb
         cld
+        pop rsi
+        pop rdi
         _NEXT
 
     _cmove_asc:
         ds_underflow 3
+        push rdi
+        push rsi
         stack_popq rcx, DATA_TOS_REG ; count
         stack_popq rdi, DATA_TOS_REG ; dest
         stack_popq rsi, DATA_TOS_REG ; src
         cld
         rep movsb
+        pop rsi
+        pop rdi
         _NEXT
 
     _wb_to_pad:

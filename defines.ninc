@@ -22,4 +22,5 @@
     %define COMPILING                0x01
 
     %define WORD_LEN_MASK            0x1f
+
 %endif
