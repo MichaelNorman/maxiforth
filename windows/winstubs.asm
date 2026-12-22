@@ -67,44 +67,10 @@ cb_throw: ; Don't reset the Forth runtime because rtrn_stack must correspond wit
     mov rax, FFAE
     int 0x29
 
-; words for pushing the addresses of WndProc and cb_thread
-
-; _wp_thunk_addr:
-;     ds_overflow 1
-;     lea r8, [rel wp_thunk]
-;     stack_pushq r8, DATA_TOS_REG
-;     _NEXT
-; 
-; wp_thunk:
-;     mov rax, rsp
-;     lea r10, [rel _wp_thunk_addr]
-;     jmp WndProc
-; 
-; _cb_thread:
-;     ds_overflow 1
-;     lea r8, [rel cb_thread]
-;     stack_pushq r8, DATA_TOS_REG
-;     _NEXT
-; 
-; _test_thunk_addr:
-;     ds_overflow 1
-;     lea r8, [rel test_thunk]
-;     stack_pushq r8, DATA_TOS_REG
-;     _NEXT
-; 
-; test_thunk:
-;     mov rax, rsp
-;     lea r10, [rel cb_testthread]
-;     jmp WndProc
-; 
-; WndProc:
-;     mov rax, rsp
-;     mov r10, qword wp_thread
-;     jmp cb_handler
-;
-
 section .text follows=.data align=16
 %include "errors.ninc"
+
+
 ; ************************ Museum ***************************** ;
 
 ; section .data

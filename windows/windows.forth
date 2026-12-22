@@ -1,4 +1,5 @@
 
+true const windows-forth
 var sigstr
 var fstr
 var errstr
@@ -33,6 +34,9 @@ d" Could not find " const nf-msg
 
 \ ================================ user32.dll ================================ \
     h" user32.dll" fstr !  uselib
+
+\ LoadCursorA	user32	HCURSOR LoadCursorA(HINSTANCE hInstance, LPCSTR lpCursorName);
+    h" q|ii" sigstr ! h" LoadCursorA" fstr ! frezbind loadcursor
 
 \ CreateWindowExA	user32	HWND CreateWindowExA(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam);
     h" q|iiii8" sigstr !  h" CreateWindowExA" fstr !  frezbind createwndex
@@ -286,13 +290,14 @@ include @MAXIFORTH_ROOT@\windows\windows-constants.forth
 \ Getting the memory twice will return the same address, unless you futz with cb-mem. (DO NOT FUTZ WITH cb-mem!!!)
 var old-protect
 var cb-mem
+>hex 40 >dec const PAGE_EXECUTE_READWRITE
 : get-cb-mem
     cb-mem @ 0 =
     if
-        0               \ lpAddress
-        1 11 <<         \ dwSize
-        >hex 3000 >dec  \ flNewProtect, given in hex for the constant, but it's the same in decimal
-        4               \ lpflOldProtect
+        0                      \ lpAddress
+        1 12 <<                \ dwSize
+        >hex 3000 >dec         \ flAllocationType, given in hex for the constant
+        PAGE_EXECUTE_READWRITE \ flProtect
         virtualalloc
         dup cb-mem !
     else
@@ -352,6 +357,10 @@ var dummy
 \ * this is the actual offset of the thunk template, not a slot for it. It must be resolved
 \ at copy-time with cb-mem or get-cb-mem
 
+\ Resolve initialized slot. An initialized slot contains the base-relative
+\ offset of a location inside the binary. res-islot "resolves" these slots
+\ by adding the base address to the value in the slot, producing an
+\ absolute address, and writing the value back into the slot.
 \ ( offset -- <slot at offset from cb-mem contains an absolute address> )
 : res-islot
     \ get slot absolute address:
@@ -370,6 +379,13 @@ var dummy
 ;
 \ ( -- )
 : forth-open @ cstr swap @ cstr swap fopen ;
+\ ( offset -- <indirected slot is updated> )
+: res-thru
+    cb-mem @ + @ \ abs address of slot to update
+    dup @        \ offset stored in indirected slot
+    cb-mem @ +   \ absolute address of target in slot
+    swap !       \ update slot
+;
 : load-winstubs
     winstubs-loaded @
     if
@@ -412,11 +428,13 @@ var dummy
         cb-mem @ + va-here !
         \ insert printf and fflush into their slots
     lp-printf @ 2 cells write-to-slot
-        lp-fflush @ 3 cells write-to-slot
-        \ resolve some key address offsets
-        OS_SLOT_CB_HANDLER res-islot \ resolve address to the common callback handler
-        OS_SLOT_XT_CB_RET res-islot  \ resolve address to the common return handler
-        OS_LOC_CB_THROW res-islot    \ resolve address to the common throw handler
+    lp-fflush @ 3 cells write-to-slot
+    \ resolve some key address offsets
+    OS_SLOT_CB_HANDLER res-islot \ resolve address to the common callback handler
+    OS_SLOT_CB_HANDLER res-thru
+    OS_SLOT_XT_CB_RET res-islot  \ resolve address to the common return handler
+    OS_SLOT_XT_CB_RET res-thru
+    OS_LOC_CB_THROW res-islot    \ resolve address to the common throw handler
 ;
 
 : save-tods sp@ cb-mem @ OS_DATA_TOS + ! ;
@@ -435,12 +453,14 @@ var new-thunk-addr
     va-here @ dup +
     va-here !
 ;
+
+\ Copies the thunk to a new memory location and patches the thread with the XT for the handler word.
+\ Leaves the address of the callback on the stack.
+\ Typical usage: ... ' my_handler_word creat-callback <stash for later> ... registerclass
 \ ( xt -- [va-here-old / cb-adder] < callback thunk is created at cb-addr> )
 : create-callback
-    \ make writeable
     append-thunk                                \ ( xt -- xt cb-addr )
     dup                                         \ ( xt cb-addr -- xt cb-addr cb-addr )
     cb-mem @ OS_SLOT_XT_HANDLER_THUNK_REL + @ + \ ( xt cb-addr cb-addr -- xt cb-addr xt-slot-addr )
     rot swap !                                  \ ( xt cb-addr xt-slot-addr -- cb-addr <thunk is patched> )
-    \ make executable
 ;

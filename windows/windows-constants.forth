@@ -1,3 +1,4 @@
+true const windows-constants-forth
 \ =============================== Windows constants  ================================ \
 
 \ comments in this section adopted from TinyRetroPad source

@@ -118,7 +118,8 @@ var regargs
 : rettype 8 + c@ ;
 
 \ ( pfunc psigspec - < binding created for for pfunc with the dictionary entry supplied by the user> )
-: bind :
+: bind
+    :
     config-bind \ ( psigspec -- psigspec )
     ['] movrsp ,
     offset @ ,

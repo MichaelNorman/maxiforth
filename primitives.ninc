@@ -184,7 +184,6 @@
         ds_underflow 1
         rs_overflow 1
         stack_popq r8, DATA_TOS_REG
-        int3
         stack_pushq r8, RTRN_TOS_REG
         _NEXT
 
