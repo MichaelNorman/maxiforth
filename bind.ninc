@@ -340,6 +340,41 @@
         sub rsp, r8
         add IP_REG, POINTER_SIZE
         _NEXT
+; \ runtime stack argument copier. Reads the number of argument to copy from the next cell
+; \ ( arg1 [arg2 [arg3 [arg4] ] ] -- < args loaded onto stack > )
+; : movsargs
+;     data-cell @        \ get the number of bytes to shave off the stack (The number of bytes to copy.)
+;     sp@ over - 8 -     \ set up the stack for cmove
+;     dup >r
+;     rsp 32 + rot
+;     cmove
+;     r> sp!             \ set top of data stack below args that were just copied
+; ;
+
+; copy a contiguos block of arguments from the data stack
+; to the reserved slots above the shadow space
+    _movsargs:
+        ; rdi (dest)  -- rsp plus an offset
+        lea rdi, [rsp + 32]
+
+        ; rcx (count) -- from data cell, in bytes
+        mov rcx, [IP_REG]
+
+        ; move past the data cell
+        add IP_REG, CELL_SIZE
+
+        ; rsi (src)   -- from top of stack
+        mov rsi, DATA_TOS_REG
+        sub rsi, rcx
+
+        ; finish "popping" the arguments from the data stack
+        mov DATA_TOS_REG, rsi
+
+        ; do the mov
+        cld
+        rep movsb
+
+        _NEXT
 
     _rsp:
         ds_overflow 1

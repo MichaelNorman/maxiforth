@@ -300,7 +300,8 @@ section .data
     regular_entry _bindrargs, "rsp", _rsp
     regular_entry _rsp, "bindret", _bindret
     regular_entry _bindret, "sarg-base", _sarg_base
-    regular_entry _sarg_base, "do_call", _do_call
+    regular_entry _sarg_base, "movsargs", _movsargs
+    regular_entry _movsargs, "do_call", _do_call
     initial_latest:
     regular_entry _do_call, "wbuf", push_wbuf
 

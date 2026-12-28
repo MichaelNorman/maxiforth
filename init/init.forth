@@ -560,7 +560,43 @@ d" \nThree is the biggest number." const argue-str
     \ all breaks go here
 ;
 
-\ d" We're running the new init.forth!" 10 emit type
+\ words to return the address of a word's dictionary data and adjust the return location
+: data-cell
+    r>              \ stash our return value
+                    \ ( -- self-return )
+
+    r>              \ get the parent's return slot, which is the data slot
+                    \ ( self-return -- self-return parent-data-slot )
+
+    dup 1 cells +   \ adjust parent's return address to return after the data slot
+                    \ ( self-return parent-data-slot -- self-return parent-data-slot parent-return )
+
+    >r              \ put parent's return location, the one after the data slot, back onto the return stack
+                    \ ( self-return parent-data-slot parent-return -- self-return parent-data-slot )
+
+    swap >r         \ put our return location back onto the return stack
+                    \ ( self-return parent-data-slot -- parent-data-slot )
+;
+
+: n-data-cells
+    r>                  \ stash our return address
+                        \ ( n -- n self-return )
+
+    r>                  \ get the parent's return slot, which is the first data slot
+                        \ ( n self-return -- n self-return parent-data-slot )
+
+    rot swap dup rot    \ juggle the stack to get a copy of parent slot and n on the top
+                        \ (n self-return parent-data-slot -- self-return parent-data-slot parent-data-slot n )
+
+    cells +             \ adjust parent's return address to return after the data slot
+                        \ ( self-return parent-data-slot parent-data-slot n -- self-return parent-data-slot parent-return )
+
+    >r                  \ put parent's return location, the one after the data slots, back onto the return stack
+                        \ ( self-return parent-data-slot parent-return -- self-return parent-data-slot )
+                        
+    swap >r             \ put our return location back onto the return stack
+                        \ ( self-return parent-data-slot -- parent-data-slot )
+;
 
 \ This is the hook into additional user-specified bootup code.
 include @MAXIFORTH_ROOT@\init\custom.forth

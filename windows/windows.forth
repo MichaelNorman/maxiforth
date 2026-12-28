@@ -305,11 +305,7 @@ var cb-mem
     then
 ;
 
-var winstubs-loaded  \ Cannot depend on first byte of allocated memory to be nonzero, so
-               \ we need a state variable
-
 var len-stubs
-var va-here
 \ TODO: Installation configuration needed if this will be distributed
 var winstubs-bin h" C:\\Users\\mknor\\CLionProjects\\core_forth\\windows\\winstubs.bin" winstubs-bin !
 var mode-read-binary h" rb" mode-read-binary !
@@ -339,128 +335,178 @@ h" fflush" const nm-fflush
 hndl-msvcrt nm-fflush cstr gpa lp-fflush !
 var dummy
 
-\ ( -- [true|false] )
->hex
-00 const OS_RTRN_TOS                  \ zero-initialized
-08 const OS_DATA_TOS                  \ zero-initialized
-10 const OS_PTR_PRINTF                \ zero-initialized
-18 const OS_PTR_FFLUSH                \ zero-initialized
-
-\ val    |       name                 | comment                                       | resolved? |
-20 const OS_SLOT_CB_HANDLER           \ initialized to root-relative slot address     | yes       |
-28 const OS_SLOT_XT_CB_RET            \ initialized to root-relative slot address     | yes       |
-30 const OS_LOC_CB_THROW              \ initialized to root-relative function address | yes       |
-38 const OS_SLOT_XT_HANDLER_THUNK_REL \ initialized to thunk-relative address         | no        |
-40 const OS_THUNK_SIZE                \ initialized to the size of the thunk          | no        |
-48 const OS_THUNK                     \ initialized to offset to the thunk start      | no*       |
->dec
 \ * this is the actual offset of the thunk template, not a slot for it. It must be resolved
 \ at copy-time with cb-mem or get-cb-mem
 
+\ ( offset base -- abs )
+: resolve-addr @ + ;
+
 \ Resolve initialized slot. An initialized slot contains the base-relative
-\ offset of a location inside the binary. res-islot "resolves" these slots
+\ offset of a location inside the binary. res-ptr! "resolves" these slots
 \ by adding the base address to the value in the slot, producing an
 \ absolute address, and writing the value back into the slot.
-\ ( offset -- <slot at offset from cb-mem contains an absolute address> )
-: res-islot
-    \ get slot absolute address:
-    cb-mem @ +                                    \ ( offset -- slot-addr )
+\ ( offset var-base -- <ptr at offset from var-base is absolute> )
+
+: res-ptr!
+    \ get ptr absolute address:
+    resolve-addr                                  \ ( offset -- abs-ptr-addr )
     \ get value
-    dup @                                         \ ( slot-addr -- slot-addr slot-value )
-    \ resolve address from slot
-    cb-mem @ +                                    \ ( slot-addr slot-value -- slot-addr resolved-slot-value )
-    \ replace value in slot with resolved address
-    swap !                                        \ ( slot-addr resolved-slot-value -- <resolved addr written to slot)
+    dup @                                         \ ( abs-ptr-addr -- abs-ptr-addr ptr-value )
+    \ resolve address from ptr
+    cb-mem resolve-addr                           \ ( abs-ptr-addr ptr-value -- abs-ptr-addr abs-ptr-value )
+    \ replace value in ptr with resolved address
+    swap !                                        \ ( ptr-addr abs-ptr-value -- <abs addr written to ptr)
 ;
 
-\ ( value offset -- <value written to cb-mem + offset> )
-: write-to-slot
-    cb-mem @ + !
+
+
+\ Run res-ptr! on a slot before running res-thru! on it. res-thru! reads the absolute address
+\ stored at base + offset and then does res-ptr! on that address
+
+\ pre: val at base+offset is abs address of final slot, final slot contains a base-relative offset
+
+\ ( offset var-base -- <indirected slot is updated> )
+: res-thru!
+    dup rot swap resolve-addr @ dup \ ( offset var-base -- var-base ptr-final-slot ptr-final-slot)
+    @                               \ ( var-base ptr-final-slot ptr-final-slot -- var-base ptr-final-slot final-offset )
+    rot                             \ ( var-base ptr-final-slot final-offset -- ptr-final-slot final-offset var-base )
+    @ +                             \ ( ptr-final-slot final-offset var-base -- ptr-final-slot ptr-final )
+    swap !                          \ ( ptr-final-slot ptr-final -- <abs-final value written to ptr-final-slot> )
 ;
+
 \ ( -- )
 : forth-open @ cstr swap @ cstr swap fopen ;
-\ ( offset -- <indirected slot is updated> )
-: res-thru
-    cb-mem @ + @ \ abs address of slot to update
-    dup @        \ offset stored in indirected slot
-    cb-mem @ +   \ absolute address of target in slot
-    swap !       \ update slot
+
+var va-here
+var winstubs-loaded
+\ ( -- [true|false] <attempt was made to initialize windows block> )
+: init-win-block
+    winstubs-bin mode-read-binary forth-open  \ ( -- fh )
+    dup 0 =
+    if
+        false winstubs-loaded ! \ keep our promise from above
+        exit \ false already on stack ( fh(0) -- false)
+    then
+
+    get-file-length                     \ ( fh -- fh len )
+    dup 0 =                             \ ( fh len -- fh len bool )
+    if                                  \ ( fh len bool -- fh len )
+        false winstubs-loaded !         \ ( fh len -- <winstubs-loaded indicates failure> ) keep our promise from above
+        swap fclose exit                \ ( fh len(0) -- false )
+    then
+
+    len-stubs !                         \ ( fh len -- fh )
+    get-cb-mem                          \ ( fh -- fh [cb-mem|false] )
+    dup 0 =                             \ ( fh [cb-mem|false] -- fh [cb-mem|false] [true|false] )
+    if                                  \ ( fh [cb-mem|false] -- fh [cb-mem|false] )
+        winstubs-loaded !               \ ( fh false -- fh ) keep our promise from above
+        fclose drop false exit          \ ( fh -- 0 )
+    then
+
+    va-here !                           \ (fh cb-mem -- fh )
+
+    \ fread ( pbuffer size count fpointer -- count )
+    last-stubs-file !                   \ ( fh -- <stub file handle preserved> )
+    va-here @           \ ( pbuffer     \ ( -- ptr-to-free )
+    1                   \ size          \ ( ptr-to-free -- ptr-to-free 1 )
+    len-stubs @         \ count         \ ( ptr-to-free 1 -- ptr-to-free 1 size-winstubs-bin )
+    last-stubs-file @   \ fpointer      \ ( ptr-to-free 1 size-winstubs-bin -- ptr-to-free 1 size-winstubs-bin stub-handle )
+    fread               \ -- count )    \ ( ptr-to-free 1 size-winstubs-bin stub-handle -- count )
+
+    dup 0 =
+    if                                  \ ( count -- count)
+        drop false winstubs-loaded !    \ ( 0 -- 0 <promise kept> )
+        last-stubs-file @ fclose        \ ( 0 -- 0 status <stubs file closed> )
+        drop exit                       \ ( 0 status -- false )
+    then
+
+    cb-mem @ + va-here !                \ ( count -- <va-here moved to start of free memory>
+    true
 ;
+
+>hex
+    00 const OS_PTR_PRINTF             \ [x] windows load, write
+    08 const OS_PTR_FFLUSH             \ [x] windows load, write
+    10 const OS_TOS_RECORD             \ --- alias, not sure if will keep
+    10 const OS_DATA_TOS               \ [-] windows call, write
+    18 const OS_RTRN_TOS               \ [-] windows call, write
+    20 const OS_PTR_XT_CB_RET          \ [x] windows load, resolve [+] and resolve through [+]
+    28 const OS_THROW_ADDR_THUNK       \ [+] windows load, resolve [+] and resolve through [+]
+    30 const OS_XT_HNDLR_THUNK_REL     \ [+] callback patch, write XT, do not resolve cb global [ ]
+    38 const OS_PTR_TOS_REC_THUNK      \ [+] windows load, resolve [+] and resolve through [+]
+    40 const OS_PTR_TOS_REC_CB_RET     \ [+] windows loud, resolve [+] and resolve through [+]
+    48 const OS_THUNK_SIZE             \ [+] callback stamp time, don't patch
+    50 const OS_CFA_CB_RET             \ [ ] code field address for cb_ret in trampoline
+    58 const OS_THUNK_TEMPLATE         \ [+] callback stamp time, template to copy, value
+>dec
+
+: save-tods! sp@ cb-mem @ OS_DATA_TOS + ! ;
+: save-tors! rp@ cb-mem @ OS_RTRN_TOS + ! ;
+
+\ ( value offset -- <value written to cb-mem + offset> )
+: cb-mem-rel! cb-mem resolve-addr ! ;
+
+: resolve-win-block
+    \ insert printf and fflush into their slots
+
+    lp-printf @ OS_PTR_PRINTF cb-mem-rel!
+    lp-fflush @ OS_PTR_FFLUSH cb-mem-rel!
+
+    \ cb-mem res-ptr!
+    \ cb-mem res-thru!
+    OS_PTR_XT_CB_RET cb-mem res-ptr!
+    OS_PTR_XT_CB_RET cb-mem res-thru!
+
+    OS_THROW_ADDR_THUNK cb-mem res-ptr!
+    OS_THROW_ADDR_THUNK cb-mem res-thru!
+
+    OS_PTR_TOS_REC_THUNK cb-mem res-ptr!
+    OS_PTR_TOS_REC_THUNK cb-mem res-thru!
+
+    OS_PTR_TOS_REC_CB_RET cb-mem res-ptr!
+    OS_PTR_TOS_REC_CB_RET cb-mem res-thru!
+
+    OS_CFA_CB_RET cb-mem res-ptr!
+;
+
 : load-winstubs
     winstubs-loaded @
     if
         true exit
     then
 
-    true winstubs-loaded ! \ making a promise!
-        winstubs-bin mode-read-binary forth-open \ ( -- fh )
-        dup 0 =
+    true winstubs-loaded !   \ making a promise!
+
+    init-win-block
+
+    dup
     if
-        false winstubs-loaded ! \ keep our promise from above
-        exit \ false already on stack ( fh(0) -- false)
+        resolve-win-block
+    else
+        dup winstubs-loaded ! \ false
     then
-        get-file-length
-        dup 0 =
-    if
-        false winstubs-loaded ! \ keep our promise from above
-        drop fclose drop false exit
-    then
-        len-stubs !
-        get-cb-mem
-    dup 0 =
-    if
-        false winstubs-loaded ! \ keep our promise from above
-        swap fclose drop exit \ ( fh 0 -- 0 )
-    then
-        va-here !
-        \ fread ( pbuffer size count fpointer -- count )
-    last-stubs-file !
-        va-here @           \ ( pbuffer
-    1                   \ size
-    len-stubs @         \ count
-    last-stubs-file @   \ fpointer
-    fread               \ -- count )
-        dup 0 =
-        if
-        drop false winstubs-loaded !
-        last-stubs-file @ fclose drop exit
-    then
-        cb-mem @ + va-here !
-        \ insert printf and fflush into their slots
-    lp-printf @ 2 cells write-to-slot
-    lp-fflush @ 3 cells write-to-slot
-    \ resolve some key address offsets
-    OS_SLOT_CB_HANDLER res-islot \ resolve address to the common callback handler
-    OS_SLOT_CB_HANDLER res-thru
-    OS_SLOT_XT_CB_RET res-islot  \ resolve address to the common return handler
-    OS_SLOT_XT_CB_RET res-thru
-    OS_LOC_CB_THROW res-islot    \ resolve address to the common throw handler
 ;
 
-: save-tods sp@ cb-mem @ OS_DATA_TOS + ! ;
-: save-tors rp@ 1 cells - cb-mem @ OS_RTRN_TOS + ! ;
 var new-thunk-addr
 
-\ ( -- va-here-old )
-: append-thunk
-    cb-mem @
-    OS_THUNK_SIZE + @   \ count
-    va-here @           \ dest
-    cb-mem @ OS_THUNK + \ src
-    cmove
-
-    cb-mem @ OS_THUNK_SIZE + @
-    va-here @ dup +
-    va-here !
+\ ( <cb-mem must be initialized> -- va-here-old-val )
+: stamp-thunk
+    cb-mem @ OS_THUNK_TEMPLATE +    \ src
+    va-here @                       \ dest
+    cb-mem @ OS_THUNK_SIZE + @      \ count
+    cmove                           \ ( src dest count -- <thunk is copied to va-here> )
+    va-here @ dup                   \ ( -- va-here-old-val va-here-old-val )
+    cb-mem @ OS_THUNK_SIZE + @ +    \ ( va-here-old-val va-here-old-val -- va-here-old-val va-here-new-val )
+    va-here !                       \ ( va-here-old-val va-here-new-val -- va-here-old-val <va-here contains va-here-new-val> )
 ;
 
 \ Copies the thunk to a new memory location and patches the thread with the XT for the handler word.
 \ Leaves the address of the callback on the stack.
 \ Typical usage: ... ' my_handler_word creat-callback <stash for later> ... registerclass
-\ ( xt -- [va-here-old / cb-adder] < callback thunk is created at cb-addr> )
+
+\ ( xt -- [va-here-old / cb-addr] < callback thunk is created at cb-addr> )
 : create-callback
-    append-thunk                                \ ( xt -- xt cb-addr )
-    dup                                         \ ( xt cb-addr -- xt cb-addr cb-addr )
-    cb-mem @ OS_SLOT_XT_HANDLER_THUNK_REL + @ + \ ( xt cb-addr cb-addr -- xt cb-addr xt-slot-addr )
-    rot swap !                                  \ ( xt cb-addr xt-slot-addr -- cb-addr <thunk is patched> )
+    stamp-thunk dup                               \ ( xt -- xt cb-addr cb-addr <callback stamped at cb-addr> )
+    cb-mem @ OS_XT_HNDLR_THUNK_REL + @ +          \ ( xt cb-addr cb-addr -- xt cb-addr xt-slot-addr )
+    rot swap !                                    \ ( xt cb-addr xt-slot-addr -- cb-addr <thunk is patched> )
 ;

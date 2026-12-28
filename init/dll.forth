@@ -97,16 +97,14 @@ var regargs
 
 \ runtime stack argument copier. Reads the number of argument to copy from the next cell
 \ ( arg1 [arg2 [arg3 [arg4] ] ] -- < args loaded onto stack > )
-: movsargs
-    r>                 \ get the return address, which is the address of the next cell
-    dup 8 + >r         \ put the skipped return slot back
-    @                  \ get the number of bytes to shave off the stack (The number of bytes to copy.)
-    sp@ over - 8 -     \ set up the stack for cmove
-    dup >r
-    rsp 32 + rot
-    cmove
-    r> sp!            \ set top of data stack below args that were just copied
-;
+\ : movsargs
+\     data-cell @        \ get the number of bytes to shave off the stack (The number of bytes to copy.)
+\     sp@ over - 8 -     \ set up the stack for cmove
+\     dup >r
+\     rsp 32 + rot
+\     cmove
+\     r> sp!             \ set top of data stack below args that were just copied
+\ ;
 
 \ ( argcount -- < XT(movsargs) and the number of arguments to move laid into bound word > )
 \ This is a run-time word and so does not affect `bind`'s stack picture.

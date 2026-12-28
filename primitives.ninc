@@ -16,7 +16,7 @@
     ; pre : IP points at a cell with a valid CFA
     ; post: The CFA pointed to by IP is in W, IP advances one cell, execution has jumped to [W]
     ; summary: Walks along a string of CFAs and runs them.
-    ; VESTIGIAL: InlineD via  macro _NEXT
+    ; VESTIGIAL: Inlined via  macro _NEXT
     ; _next:
     ;    mov W_REG, [IP_REG]
     ;    add IP_REG, POINTER_SIZE
@@ -960,6 +960,12 @@
         _NEXT
 
     _abort:
+        ; special abort sequence for when we're in a callback.
+        cmp rsp, [rel main_rbp]
+        je .top_level
+        lea rcx, [rel abort_in_callback_msg]
+        jmp [rsp]                ; cb_throw: prints and terminates
+        .top_level:
         lea DATA_TOS_REG, [rel data_stack]
         lea RTRN_TOS_REG, [rel return_stack]
         .free_next_handle:
@@ -1218,8 +1224,7 @@
 
     _sarg_base:
         ds_overflow 1
-        mov r8, rsp
-        add r8, CELL_SIZE
+        lea r8, [rsp + 128] ; fifth callback argument
         stack_pushq r8, DATA_TOS_REG
         _NEXT
 %endif
