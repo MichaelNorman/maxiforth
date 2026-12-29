@@ -76,7 +76,7 @@ h" \nVariable that was required to be non-null was null.\n" 0-msg !
 : require-nz
     @ 0=
     if
-        0-msg type
+        0-msg @ type
         abort
     then
 ;
@@ -88,7 +88,7 @@ h" \nVariable that was required to be non-null was null.\n" 0-msg !
 var class-name
 h" ForthWin" class-name !
 var window-name
-h" firstWin" window-name !
+h" Forth Window" window-name !
 \ ( h-inst -- ?? )
 var wnd-bar
 var wnd-file
@@ -96,19 +96,11 @@ var wnd-file
 var exit-str
 h" E&xit" exit-str !
 var file-str
-h" F&ile" file-str !
+h" &File" file-str !
 
 var wnd-msg
 48 malloc wnd-msg !
 var hwnd
-var show-error
-h" ShowWindow failed." show-error !
-var cwex-fail-msg
-h" CreateWindowEx failed." cwex-fail-msg !
-var sw-ran-msg
-h" ShowWindow succeeded!" sw-ran-msg !
-var cwex-ran-msg
-h" CreateWindowEx succeeded!" cwex-ran-msg !
 
 \ NOTE: call load-winstubs before calling first-win
 : first-win
@@ -134,6 +126,7 @@ h" CreateWindowEx succeeded!" cwex-ran-msg !
     class-name @ cstr wndclass @ OS_WNDC_CLSNM struct!
 
     wndclass @ registerclass
+    hwnd !
 
     \ HMENU bar  = CreateMenu();
     \ HMENU file = CreatePopupMenu();
@@ -141,13 +134,13 @@ h" CreateWindowEx succeeded!" cwex-ran-msg !
     \ AppendMenuA(bar,  MF_POPUP,  (UINT_PTR)file, "&File");
     createmenu wnd-bar !
     createpopupmenu wnd-file !
-    .s
+
     wnd-file @ MF_STRING IDM_EXIT exit-str @ cstr appendmenu drop
     wnd-bar @ MF_POPUP wnd-file @ file-str @ cstr appendmenu drop
     save-tors!
     save-tods!
     0
-    class-name @ cstr
+    hwnd @
     window-name @ cstr
     WS_OVERLAPPEDWINDOW WS_VISIBLE or
     CW_USEDEFAULT
@@ -158,25 +151,7 @@ h" CreateWindowEx succeeded!" cwex-ran-msg !
     wnd-bar @
     wndclass @ OS_WNDC_HINST + @
     0
-    createwndex
-    dup 0=
-    if
-        \ "CreateWindowEx failed."
-        cwex-fail-msg @ type
-        abort
-    else
-        \ "CreateWindowEx succeeded!"
-        cwex-ran-msg @ type
-    then
-    hwnd !
-    hwnd @ 1 showwindow
-    0=
-    if
-        show-error @ type
-        abort
-    else
-        sw-ran-msg @ type
-    then
+    createwndex drop
 
     wnd-msg require-nz
 
@@ -191,7 +166,6 @@ h" CreateWindowEx succeeded!" cwex-ran-msg !
         save-tors! save-tods!
         dispatchmsg drop
     repeat
-    wnd-msg @ 2 cells + @
 ;
 
 var load-fail-msg
@@ -201,7 +175,7 @@ h" Loading windows environment failed.\n" load-fail-msg !
     if
         first-win
     else
-        load-fail-msg type
+        load-fail-msg @ type
     then
 ;
 
